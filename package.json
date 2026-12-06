@@ -1,6 +1,6 @@
 {
   "name": "soccer-stats-terminal",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Live European soccer scores, stats, lineups and shot maps in your terminal",
   "keywords": [
