@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Runs the app with a Node.js new enough for it (24+), even when the default `node` is older.
+set -euo pipefail
+
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+ROOT="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
+
+major() { "$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
+
+pick_node() {
+  local candidates=("${SOCCER_NODE:-}" "$(command -v node || true)")
+  for dir in /opt/homebrew/opt/node@26/bin /opt/homebrew/opt/node@24/bin /opt/homebrew/bin /usr/local/opt/node@26/bin /usr/local/opt/node@24/bin /usr/local/bin; do
+    candidates+=("$dir/node")
+  done
+  for dir in "$HOME"/.nvm/versions/node/v2[4-9]*/bin "$HOME"/.volta/bin "$HOME"/.local/share/fnm/node-versions/v2[4-9]*/installation/bin; do
+    candidates+=("$dir/node")
+  done
+  for candidate in "${candidates[@]}"; do
+    if [ -n "$candidate" ] && [ -x "$candidate" ] && [ "$(major "$candidate")" -ge 24 ]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+if ! NODE="$(pick_node)"; then
+  echo "soccer needs Node.js 24 or later. Install it with 'brew install node' or 'nvm install 24'," >&2
+  echo "or point SOCCER_NODE at a node binary." >&2
+  exit 1
+fi
+
+if [ ! -d "$ROOT/node_modules/tui" ]; then
+  echo "Installing dependencies (first run)…" >&2
+  (cd "$ROOT" && PATH="$(dirname "$NODE"):$PATH" npm install --silent --no-audit --no-fund) >&2
+fi
+
+exec "$NODE" --disable-warning=ExperimentalWarning "$ROOT/src/main.ts" "$@"

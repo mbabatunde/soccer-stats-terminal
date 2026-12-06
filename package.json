@@ -1,0 +1,50 @@
+{
+  "name": "soccer-stats-terminal",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "bin/soccer",
+    "demo": "bin/soccer --demo",
+    "live": "bin/soccer --live",
+    "scores": "bin/soccer --list",
+    "typecheck": "tsc -p .",
+    "test": "bin/test",
+    "build": "bun scripts/build.ts",
+    "build:all": "bun scripts/build.ts all"
+  },
+  "keywords": [
+    "soccer",
+    "football",
+    "tui",
+    "terminal",
+    "cli",
+    "live-scores"
+  ],
+  "author": "Mark Babatunde",
+  "license": "MIT",
+  "description": "Live European soccer scores, stats, lineups and shot maps in your terminal",
+  "dependencies": {
+    "pngjs": "^7.0.0",
+    "tui": "^0.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@types/pngjs": "^6.0.5",
+    "typescript": "^5.9.3"
+  },
+  "type": "module",
+  "bin": {
+    "soccer": "bin/soccer"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mbabatunde/soccer-stats-terminal.git"
+  },
+  "homepage": "https://github.com/mbabatunde/soccer-stats-terminal#readme",
+  "bugs": {
+    "url": "https://github.com/mbabatunde/soccer-stats-terminal/issues"
+  },
+  "private": true
+}
