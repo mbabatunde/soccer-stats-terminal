@@ -1,6 +1,9 @@
 // What the app knows and how it stays live: polling, diffing, and the alerts a change raises.
 import { createTransition, easeOut } from "tui"
 import type { Provider } from "./api.ts"
+import { saveConfig } from "./config.ts"
+import { type ExportFormat, detailExport, matchesExport, saveExport, standingsExport, tidyPath } from "./export.ts"
+import type { ImageMode } from "./logos.ts"
 import type { Match, MatchDetail, StandingRow } from "./types.ts"
 
 export type Screen = "scores" | "match" | "standings"
@@ -26,7 +29,15 @@ export interface Options {
   tab: Tab
   /** Seconds between live refreshes. */
   refresh: number
-  images: boolean
+  images: ImageMode
+  /** Color depth to draw in, when the terminal's own report is wrong. */
+  colors: "truecolor" | "256" | "16" | null
+  highContrast: boolean
+  emoji: boolean
+  /** Followed teams, lowercased names: from the config file and --fav. */
+  favourites: string[]
+  /** Where exports go: a folder, or a file path. Downloads (or here) when null. */
+  out: string | null
   animations: boolean
   mouse: boolean
   standings: string | null
@@ -49,7 +60,7 @@ export const state = {
   options: null as unknown as Options,
   screen: "scores" as Screen,
   date: new Date(),
-  /** The sidebar's filter: "all", "live", or a league code. */
+  /** The sidebar's filter: "all", "live", "fav", or a league code. */
   filter: "all",
   liveOnly: false,
   search: "",
@@ -82,6 +93,12 @@ export const state = {
   standingsLoading: false,
   standingsError: "",
 
+  favourites: [] as string[],
+  /** The go-to palette: open, what's typed, and the highlighted entry. */
+  palette: { open: false, query: "", index: 0, returnFocus: "" },
+  /** The export chooser. */
+  exporting: false,
+
   toasts: [] as Toast[],
   /** When each match's score last changed, for the flash on its row. */
   flashes: new Map<string, number>(),
@@ -98,6 +115,7 @@ export function initState(options: Options, onChange: () => void): void {
   state.search = options.team
   state.tab = options.tab
   state.standingsLeague = options.standings ?? options.leagues[0] ?? "eng.1"
+  state.favourites = [...new Set(options.favourites.map((f) => f.toLowerCase()))]
   redraw = onChange
 }
 
@@ -303,11 +321,59 @@ export function visibleMatches(): Match[] {
     if (state.filter === "live" || state.liveOnly) {
       if (m.state !== "in") return false
     }
-    if (state.filter !== "all" && state.filter !== "live" && m.league !== state.filter) return false
+    if (state.filter === "fav" && !isFavourite(m)) return false
+    if (state.filter !== "all" && state.filter !== "live" && state.filter !== "fav" && m.league !== state.filter) return false
     if (query) {
       const hay = `${m.home.team.name} ${m.away.team.name} ${m.home.team.abbr} ${m.away.team.abbr}`.toLowerCase()
       if (!hay.includes(query)) return false
     }
     return true
   })
+}
+
+// ── Favourites ──────────────────────────────────────────────────────────────────────────────
+
+export function isFollowed(teamName: string): boolean {
+  const name = teamName.toLowerCase()
+  return state.favourites.some((f) => name.includes(f))
+}
+
+export function isFavourite(match: Match): boolean {
+  return isFollowed(match.home.team.name) || isFollowed(match.away.team.name)
+}
+
+/** Follows a team, or stops following it, and remembers that for next time. */
+export function toggleFavourite(teamName: string): void {
+  const name = teamName.toLowerCase()
+  const following = isFollowed(teamName)
+  state.favourites = following ? state.favourites.filter((f) => !name.includes(f)) : [...state.favourites, name]
+  toast(
+    "info",
+    following ? `Unfollowed ${teamName}` : `Following ${teamName} ★`,
+    following ? "" : "Press f on the scores screen to see your teams",
+    following ? "#94a3b8" : "#facc15",
+  )
+  void saveConfig({ favourites: state.favourites }).catch(() => {})
+}
+
+// ── Export ──────────────────────────────────────────────────────────────────────────────────
+
+/** Saves what's on screen: the open match, the table, or the listed matches. */
+export async function exportCurrent(format: ExportFormat, matches: Match[]): Promise<void> {
+  try {
+    const data =
+      state.screen === "match" && state.detail
+        ? detailExport(state.detail)
+        : state.screen === "standings"
+          ? standingsExport(state.standings, state.standingsLeague)
+          : matchesExport(matches, state.date)
+    const paths = await saveExport(data, format, state.options.out ?? undefined)
+    const shown =
+      paths.length > 2
+        ? `${paths.length} files in ${tidyPath(paths[paths.length - 1]!.replace(/[\\/][^\\/]+$/, ""))}`
+        : paths.map(tidyPath).join("  ·  ")
+    toast("info", `Saved ${format === "both" ? "Excel + CSV" : format === "xlsx" ? "Excel workbook" : "CSV"}`, shown, "#22c55e")
+  } catch (error) {
+    toast("error", "Export failed", error instanceof Error ? error.message : String(error), "#ef4444")
+  }
 }

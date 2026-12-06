@@ -7,7 +7,6 @@ import {
   Table,
   Tabs,
   createSpring,
-  drawImage,
   drawMeter,
   paint,
   split,
@@ -16,7 +15,7 @@ import {
   wrap,
 } from "tui"
 import { leagueOf } from "../leagues.ts"
-import { logo } from "../logos.ts"
+import { drawCrest } from "../logos.ts"
 import { TABS, type Tab, state } from "../state.ts"
 import type { Match, MatchDetail, MatchEvent, Player, Shot } from "../types.ts"
 import {
@@ -27,6 +26,7 @@ import {
   drawPitchVertical,
   drawRow,
   grassAt,
+  G,
   eventIcon,
   fit,
   formChips,
@@ -61,7 +61,12 @@ export function drawMatch(frame: Frame, body: Rect): void {
         [["Couldn't load this match", S.live]],
         [[state.detailError, S.dim]],
         [["", {}]],
-        [[" r ", S.key], [" retry   ", S.dim], [" Esc ", S.key], [" back", S.dim]],
+        [
+          [" r ", S.key],
+          [" retry   ", S.dim],
+          [" Esc ", S.key],
+          [" back", S.dim],
+        ],
       ])
     } else {
       drawLoading(frame, body, "Loading match centre")
@@ -69,7 +74,7 @@ export function drawMatch(frame: Frame, body: Rect): void {
     return
   }
   const tall = body.rows >= 30
-  const heroRows = tall ? 10 : 6
+  const heroRows = tall ? (body.rows >= 36 ? 12 : 11) : 6
   const [hero, tabs, content] = split(body, "rows", [heroRows, 2, -1])
   drawHero(frame, hero!, detail.match, tall)
 
@@ -117,7 +122,7 @@ export function drawMatch(frame: Frame, body: Rect): void {
 }
 
 function drawHero(frame: Frame, rect: Rect, match: Match, tall: boolean): void {
-  const bg = "#0d1527"
+  const bg = palette.panel
   paint(frame, rect, { bg })
   const colors = sideColors(match)
   const animate = state.options.animations
@@ -125,8 +130,9 @@ function drawHero(frame: Frame, rect: Rect, match: Match, tall: boolean): void {
   paint(frame, { x: rect.x, y: rect.y, columns: 1, rows: rect.rows }, { bg: colors.home })
   paint(frame, { x: rect.x + rect.columns - 1, y: rect.y, columns: 1, rows: rect.rows }, { bg: colors.away })
 
-  const crestW = tall ? 16 : 0
-  const crestH = tall ? 8 : 0
+  // Crests as large as the header allows: square on screen, as a cell is twice as tall as wide.
+  const crestH = tall ? rect.rows - 2 : 0
+  const crestW = tall ? Math.min(crestH * 2, Math.max(12, Math.floor((rect.columns - 80) / 2))) : 0
   const nameW = Math.max(12, Math.floor((rect.columns - 2 * crestW - 30) / 2))
   const midW = rect.columns - 2 * (crestW + nameW) - 4
   const midX = rect.x + 2 + crestW + nameW
@@ -138,10 +144,8 @@ function drawHero(frame: Frame, rect: Rect, match: Match, tall: boolean): void {
     const crestX = isHome ? rect.x + 2 : rect.x + rect.columns - 2 - crestW
     const nameX = isHome ? rect.x + 2 + crestW + 1 : midX + midW
     if (tall) {
-      const image = logo(s.team.logo)
       const box = { x: crestX, y: y0, columns: crestW, rows: crestH }
-      if (image) drawImage(frame, box, image)
-      else {
+      if (!drawCrest(frame, box, s.team.logo, bg)) {
         paint(frame, { x: crestX + 3, y: y0 + 1, columns: crestW - 6, rows: crestH - 2 }, { bg: colors[sideName] })
         text(frame, crestX + Math.floor((crestW - s.team.abbr.length) / 2), y0 + Math.floor(crestH / 2), s.team.abbr, {
           bg: colors[sideName],
@@ -164,11 +168,11 @@ function drawHero(frame: Frame, rect: Rect, match: Match, tall: boolean): void {
       const goals = match.events.filter((e) => e.side === sideName && e.kind.includes("goal") && e.kind !== "penalty-miss")
       const reds = match.events.filter((e) => e.side === sideName && (e.kind === "red" || e.kind === "second-yellow"))
       const lines = [
-        ...goals.map((g) => `${g.player} ${g.minute}${g.kind === "own-goal" ? " OG" : g.kind === "penalty-goal" ? " P" : ""} ⚽`),
-        ...reds.map((r) => `${r.player} ${r.minute} 🟥`),
+        ...goals.map((g) => `${g.player} ${g.minute}${g.kind === "own-goal" ? " OG" : g.kind === "penalty-goal" ? " P" : ""} ${G.ball}`),
+        ...reds.map((r) => `${r.player} ${r.minute} ${G.red}`),
       ]
       lines.slice(0, 3).forEach((l, i) => {
-        const shown = isHome ? l : l.replace(/^(.*) (⚽|🟥)$/, "$2 $1")
+        const shown = isHome ? l : l.replace(/^(.*) (\S+)$/, "$2 $1")
         text(frame, nameX, nameY + 5 + i, fit(shown, nameW - 1, align), { fg: palette.dim, bg })
       })
       if (lines.length > 3) text(frame, nameX, nameY + 8, fit(`+${lines.length - 3} more`, nameW - 1, align), { fg: palette.faint, bg })
@@ -193,16 +197,24 @@ function drawHero(frame: Frame, rect: Rect, match: Match, tall: boolean): void {
   } else if (tall) {
     const digits = bigText(`${match.home.score ?? 0}-${match.away.score ?? 0}`)
     const flash = Date.now() - (state.flashes.get(match.id) ?? 0) < 6000
-    const color = flash && animate ? mix(palette.gold, "#ffffff", 0.5 + 0.5 * Math.sin(frame.time / 90)) : match.state === "in" ? "#fecaca" : palette.text
+    const color =
+      flash && animate
+        ? mix(palette.gold, "#ffffff", 0.5 + 0.5 * Math.sin(frame.time / 90))
+        : match.state === "in"
+          ? "#fecaca"
+          : palette.text
     if (flash && animate) frame.animate()
-    digits.forEach((line, i) => text(frame, midX + Math.floor((midW - widthOf(line)) / 2), y0 + 2 + i, line, { fg: color, bg, bold: true }))
+    digits.forEach((line, i) => text(frame, midX + Math.floor((midW - widthOf(line)) / 2), y0 + 2 + i, line, { fg: color, bg }))
   } else {
     const score = `${match.home.score ?? 0} - ${match.away.score ?? 0}`
     text(frame, midX, y0 + 2, fit(score, midW, "center"), { fg: palette.text, bg, bold: true })
   }
-  const statusY = y0 + (tall ? 6 : 3)
+  const statusY = y0 + (tall ? 8 : 3)
   const status = statusText(match)
-  const statusRow: Row = match.state === "in" ? [liveDot(frame.time, animate), [` LIVE  ${status}`, statusStyle(match, frame.time, animate)]] : [[status || match.statusDetail, statusStyle(match, frame.time, animate)]]
+  const statusRow: Row =
+    match.state === "in"
+      ? [liveDot(frame.time, animate), [` LIVE  ${status}`, statusStyle(match, frame.time, animate)]]
+      : [[status || match.statusDetail, statusStyle(match, frame.time, animate)]]
   drawRow(frame, midX + Math.floor((midW - rowWidth(statusRow)) / 2), statusY, statusRow, rect, { bg })
   if (match.state !== "pre" && tall) {
     const progress = match.state === "post" ? 1 : Math.min(1, match.clock / 5400)
@@ -251,7 +263,14 @@ export function resetBars(): void {
   for (const spring of springs.values()) spring.set(0.5)
 }
 
-function barRow(frame: Frame, key: string, home: number, away: number, width: number, colors: { home: `#${string}`; away: `#${string}` }): Row {
+function barRow(
+  frame: Frame,
+  key: string,
+  home: number,
+  away: number,
+  width: number,
+  colors: { home: `#${string}`; away: `#${string}` },
+): Row {
   const total = home + away
   const target = total > 0 ? home / total : 0.5
   const value = share(key, target, frame)
@@ -333,7 +352,11 @@ function timelineRows(detail: MatchDetail, width: number): Row[] {
   for (const e of events) {
     const minute = fit(e.minute || "", 7, "center")
     const important = e.kind.includes("goal") && e.kind !== "penalty-miss"
-    const style = important ? { fg: palette.gold, bold: true } : e.kind === "red" || e.kind === "second-yellow" ? { fg: palette.live } : S.text
+    const style = important
+      ? { fg: palette.gold, bold: true }
+      : e.kind === "red" || e.kind === "second-yellow"
+        ? { fg: palette.live }
+        : S.text
     if (e.kind === "period" || !e.side) {
       const label = e.text.replace(/,? [A-Z][^,]+ \d+, [A-Z][^,]+ \d+\.?$/, "") || e.text
       rows.push([[fit(`── ${label} ──`, width, "center"), { fg: palette.faint }]])
@@ -341,9 +364,20 @@ function timelineRows(detail: MatchDetail, width: number): Row[] {
     }
     const label = `${eventLabel(e)} ${eventIcon(e.kind)}`
     if (e.side === "home") {
-      rows.push([[fit(label, half, "right"), style], [" ", {}], [minute, { fg: palette.dim, bg: "#1e293b" }], [" ", {}]])
+      rows.push([
+        [fit(label, half, "right"), style],
+        [" ", {}],
+        [minute, { fg: palette.dim, bg: "#1e293b" }],
+        [" ", {}],
+      ])
     } else {
-      rows.push([[" ".repeat(half), {}], [" ", {}], [minute, { fg: palette.dim, bg: "#1e293b" }], [" ", {}], [fit(`${eventIcon(e.kind)} ${eventLabel(e)}`, half), style]])
+      rows.push([
+        [" ".repeat(half), {}],
+        [" ", {}],
+        [minute, { fg: palette.dim, bg: "#1e293b" }],
+        [" ", {}],
+        [fit(`${eventIcon(e.kind)} ${eventLabel(e)}`, half), style],
+      ])
     }
   }
   return rows
@@ -360,7 +394,17 @@ function commentaryRows(detail: MatchDetail, width: number): Row[] {
     const fresh = seen !== undefined && Date.now() - seen < 60_000
     const goal = c.kind.startsWith("goal")
     const card = c.kind.includes("card")
-    const icon = goal ? "⚽" : card ? (c.kind.includes("red") ? "🟥" : "🟨") : c.kind === "substitution" ? "⇄ " : c.kind.includes("shot") ? "◎ " : "  "
+    const icon = goal
+      ? eventIcon("goal")
+      : card
+        ? c.kind.includes("red")
+          ? G.red
+          : G.yellow
+        : c.kind === "substitution"
+          ? "⇄ "
+          : c.kind.includes("shot")
+            ? "◎ "
+            : "  "
     const style = goal ? { fg: palette.gold, bold: true } : fresh ? { fg: palette.text, bold: true } : S.text
     const lines = wrap(c.text, textWidth)
     lines.forEach((line, i) => {
@@ -397,7 +441,14 @@ function drawOverview(frame: Frame, rect: Rect, detail: MatchDetail): void {
   if (!stats.length) put([[match.state === "pre" ? "Stats appear once the match kicks off." : "No stats available.", S.dim]], left!)
   for (const stat of stats) {
     const barW = Math.max(10, left!.columns - 4)
-    put([[fit(stat.homeText, 6), S.bold], [fit(stat.label, barW - 8, "center"), S.dim], [fit(stat.awayText, 6, "right"), S.bold]], left!)
+    put(
+      [
+        [fit(stat.homeText, 6), S.bold],
+        [fit(stat.label, barW - 8, "center"), S.dim],
+        [fit(stat.awayText, 6, "right"), S.bold],
+      ],
+      left!,
+    )
     put(barRow(frame, `ov-${stat.key}`, stat.home, stat.away, barW, colors), left!)
   }
   y++
@@ -408,7 +459,15 @@ function drawOverview(frame: Frame, rect: Rect, detail: MatchDetail): void {
   for (const e of moments) {
     const team = e.side === "home" ? match.home.team.abbr : e.side === "away" ? match.away.team.abbr : ""
     const color = e.side === "home" ? colors.home : colors.away
-    put([[fit(e.minute, 7), { fg: palette.dim }], [`${eventIcon(e.kind)} `, {}], [fit(team, 4), { fg: color, bold: true }], [eventLabel(e), e.kind.includes("goal") && e.kind !== "penalty-miss" ? { fg: palette.gold, bold: true } : S.text]], left!)
+    put(
+      [
+        [fit(e.minute, 7), { fg: palette.dim }],
+        [`${eventIcon(e.kind)} `, {}],
+        [fit(team, 4), { fg: color, bold: true }],
+        [eventLabel(e), e.kind.includes("goal") && e.kind !== "penalty-miss" ? { fg: palette.gold, bold: true } : S.text],
+      ],
+      left!,
+    )
   }
 
   if (!right) return
@@ -423,23 +482,37 @@ function drawOverview(frame: Frame, rect: Rect, detail: MatchDetail): void {
     ["Broadcast", match.broadcasts.join(", ")],
     ["Status", match.statusDetail],
   ]
-  for (const [k, v] of info) if (v) put([[fit(k, 12), S.faint], [v, S.text]], right)
+  for (const [k, v] of info)
+    if (v)
+      put(
+        [
+          [fit(k, 12), S.faint],
+          [v, S.text],
+        ],
+        right,
+      )
   y++
   heading("RECENT FORM", right)
   y++
   for (const sideName of ["home", "away"] as const) {
     const games = detail.form[sideName]
     const team = match[sideName].team
-    put([[`${team.name}  `, { fg: colors[sideName], bold: true }], ...formChips(games.map((g) => g.result).join("") || match[sideName].form)], right)
+    put(
+      [[`${team.name}  `, { fg: colors[sideName], bold: true }], ...formChips(games.map((g) => g.result).join("") || match[sideName].form)],
+      right,
+    )
     for (const g of games.slice(0, 5)) {
       const resultColor = g.result === "W" ? "#4ade80" : g.result === "L" ? "#f87171" : palette.dim
-      put([
-        ["  ", {}],
-        [fit(g.result, 2), { fg: resultColor, bold: true }],
-        [fit(g.score, 6), S.text],
-        [fit(`${g.atVs} ${g.opponent}`, 12), S.dim],
-        [Number.isNaN(g.date.getTime()) ? "" : g.date.toLocaleDateString([], { day: "numeric", month: "short" }), S.faint],
-      ], right)
+      put(
+        [
+          ["  ", {}],
+          [fit(g.result, 2), { fg: resultColor, bold: true }],
+          [fit(g.score, 6), S.text],
+          [fit(`${g.atVs} ${g.opponent}`, 12), S.dim],
+          [Number.isNaN(g.date.getTime()) ? "" : g.date.toLocaleDateString([], { day: "numeric", month: "short" }), S.faint],
+        ],
+        right,
+      )
     }
     y++
   }
@@ -448,7 +521,15 @@ function drawOverview(frame: Frame, rect: Rect, detail: MatchDetail): void {
     heading("LEAGUE POSITION", right)
     y++
     for (const r of standing) {
-      put([[fit(`${r.rank}.`, 4), S.bold], [fit(r.team, 22), S.text], [fit(`${r.points} pts`, 8), { fg: palette.accent, bold: true }], [`${r.won}W ${r.drawn}D ${r.lost}L`, S.dim]], right)
+      put(
+        [
+          [fit(`${r.rank}.`, 4), S.bold],
+          [fit(r.team, 22), S.text],
+          [fit(`${r.points} pts`, 8), { fg: palette.accent, bold: true }],
+          [`${r.won}W ${r.drawn}D ${r.lost}L`, S.dim],
+        ],
+        right,
+      )
     }
   }
 }
@@ -476,7 +557,10 @@ function formationLines(players: Player[], formation: string): Player[][] {
   const outfield = starters
     .filter((p) => p !== keeper)
     .sort((a, b) => placeOf(a.position).depth - placeOf(b.position).depth || a.formationPlace - b.formationPlace)
-  const counts = formation.split("-").map(Number).filter((n) => n > 0)
+  const counts = formation
+    .split("-")
+    .map(Number)
+    .filter((n) => n > 0)
   const lines: Player[][] = keeper ? [[keeper]] : []
   if (counts.reduce((a, b) => a + b, 0) === outfield.length) {
     let at = 0
@@ -493,7 +577,7 @@ function formationLines(players: Player[], formation: string): Player[][] {
 }
 
 function playerTags(p: Player): string {
-  return `${"⚽".repeat(Math.min(p.goals, 3))}${p.red ? "🟥" : p.yellow ? "🟨" : ""}${p.subbedOut ? "↓" : ""}`
+  return `${G.ball.repeat(Math.min(p.goals, 3))}${p.red ? G.red : p.yellow ? G.yellow : ""}${p.subbedOut ? "↓" : ""}`
 }
 
 function drawLineups(frame: Frame, rect: Rect, detail: MatchDetail): void {
@@ -518,7 +602,10 @@ function drawLineups(frame: Frame, rect: Rect, detail: MatchDetail): void {
   drawPitch(frame, pitch)
 
   const half = (pitch.columns - 2) / 2
-  for (const [lineup, sideName] of [[home, "home"], [away, "away"]] as const) {
+  for (const [lineup, sideName] of [
+    [home, "home"],
+    [away, "away"],
+  ] as const) {
     if (!lineup) continue
     const lines = formationLines(lineup.players, lineup.formation)
     const color = colors[sideName]
@@ -561,7 +648,10 @@ function drawLineups(frame: Frame, rect: Rect, detail: MatchDetail): void {
     ])
   }
   if (benchW) {
-    for (const [area, lineup, sideName] of [[homeBench!, home, "home"], [awayBench!, away, "away"]] as const) {
+    for (const [area, lineup, sideName] of [
+      [homeBench!, home, "home"],
+      [awayBench!, away, "away"],
+    ] as const) {
       text(frame, area.x, area.y, "SUBSTITUTES", { fg: colors[sideName], bold: true })
       benchRows(lineup).forEach((row, i) => i + 2 < area.rows && drawRow(frame, area.x, area.y + 2 + i, row, area))
     }
@@ -569,7 +659,10 @@ function drawLineups(frame: Frame, rect: Rect, detail: MatchDetail): void {
     const below = { x: rect.x, y: pitch.y + pitch.rows + 1, columns: rect.columns, rows: rect.y + rect.rows - pitch.y - pitch.rows - 1 }
     if (below.rows > 2) {
       const [l, r] = split(below, "columns", [-1, -1], 2)
-      for (const [area, lineup, sideName] of [[l!, home, "home"], [r!, away, "away"]] as const) {
+      for (const [area, lineup, sideName] of [
+        [l!, home, "home"],
+        [r!, away, "away"],
+      ] as const) {
         text(frame, area.x, area.y, "SUBSTITUTES", { fg: colors[sideName], bold: true })
         benchRows(lineup).forEach((row, i) => i + 1 < area.rows && drawRow(frame, area.x, area.y + 1 + i, row, area))
       }
@@ -584,10 +677,18 @@ function drawLineupsVertical(frame: Frame, rect: Rect, detail: MatchDetail): voi
   const colors = sideColors(match)
   const benchW = rect.columns >= 110 ? Math.min(34, Math.floor((rect.columns - 60) / 2)) : 0
   const pitchW = Math.min(rect.columns - benchW * 2 - 4, 90)
-  const pitch = { x: rect.x + benchW + Math.floor((rect.columns - benchW * 2 - pitchW) / 2), y: rect.y, columns: pitchW, rows: Math.min(rect.rows, 34) }
+  const pitch = {
+    x: rect.x + benchW + Math.floor((rect.columns - benchW * 2 - pitchW) / 2),
+    y: rect.y,
+    columns: pitchW,
+    rows: Math.min(rect.rows, 34),
+  }
   drawPitchVertical(frame, pitch)
   const halfRows = Math.floor(pitch.rows / 2)
-  for (const [lineup, sideName] of [[home, "home"], [away, "away"]] as const) {
+  for (const [lineup, sideName] of [
+    [home, "home"],
+    [away, "away"],
+  ] as const) {
     if (!lineup) continue
     const lines = formationLines(lineup.players, lineup.formation)
     const color = colors[sideName]
@@ -623,16 +724,26 @@ function drawLineupsVertical(frame: Frame, rect: Rect, detail: MatchDetail): voi
       .filter((p) => !p.starter)
       .forEach((p, i) => {
         if (i + 3 >= area.rows) return
-        drawRow(frame, area.x, area.y + 3 + i, [
-          [p.subbedIn ? "↑ " : "  ", { fg: palette.accent, bold: true }],
-          [fit(p.jersey, 3, "right"), S.faint],
-          [` ${p.name}`, p.subbedIn ? S.text : S.dim],
-          [` ${playerTags(p)}`, {}],
-        ], area)
+        drawRow(
+          frame,
+          area.x,
+          area.y + 3 + i,
+          [
+            [p.subbedIn ? "↑ " : "  ", { fg: palette.accent, bold: true }],
+            [fit(p.jersey, 3, "right"), S.faint],
+            [` ${p.name}`, p.subbedIn ? S.text : S.dim],
+            [` ${playerTags(p)}`, {}],
+          ],
+          area,
+        )
       })
   }
   if (benchW) {
-    bench({ x: rect.x, y: rect.y + Math.floor(pitch.rows / 2) + 1, columns: benchW, rows: rect.rows - Math.floor(pitch.rows / 2) - 1 }, home, "home")
+    bench(
+      { x: rect.x, y: rect.y + Math.floor(pitch.rows / 2) + 1, columns: benchW, rows: rect.rows - Math.floor(pitch.rows / 2) - 1 },
+      home,
+      "home",
+    )
     bench({ x: rect.x + rect.columns - benchW, y: rect.y, columns: benchW, rows: rect.rows }, away, "away")
   }
 }
@@ -655,7 +766,10 @@ function drawShots(frame: Frame, rect: Rect, detail: MatchDetail): void {
   drawPitch(frame, pitch)
   if (!shots.length) {
     const msg = match.state === "pre" ? " Shots appear once the match kicks off. " : " No shot data for this match. "
-    text(frame, pitch.x + Math.floor((pitch.columns - widthOf(msg)) / 2), pitch.y + Math.floor(pitch.rows / 2) - 2, msg, { fg: palette.text, bg: "#0b1220" })
+    text(frame, pitch.x + Math.floor((pitch.columns - widthOf(msg)) / 2), pitch.y + Math.floor(pitch.rows / 2) - 2, msg, {
+      fg: palette.text,
+      bg: "#0b1220",
+    })
   }
   // Goals last, so they draw on top.
   const order = { blocked: 0, off: 1, on: 2, goal: 3 }
@@ -685,15 +799,31 @@ function drawShots(frame: Frame, rect: Rect, detail: MatchDetail): void {
     y++
   }
   put([["KEY", { fg: palette.accent, bold: true }]])
-  put([[`${SHOT_MARK.goal} `, { fg: palette.gold }], ["Goal", S.dim]])
-  put([[`${SHOT_MARK.on} `, S.text], ["On target", S.dim]])
-  put([[`${SHOT_MARK.off} `, S.text], ["Off target", S.dim]])
-  put([[`${SHOT_MARK.blocked} `, S.text], ["Blocked", S.dim]])
+  put([
+    [`${SHOT_MARK.goal} `, { fg: palette.gold }],
+    ["Goal", S.dim],
+  ])
+  put([
+    [`${SHOT_MARK.on} `, S.text],
+    ["On target", S.dim],
+  ])
+  put([
+    [`${SHOT_MARK.off} `, S.text],
+    ["Off target", S.dim],
+  ])
+  put([
+    [`${SHOT_MARK.blocked} `, S.text],
+    ["Blocked", S.dim],
+  ])
   y++
   const goals = shots.filter((s) => s.outcome === "goal")
   if (goals.length) {
     put([["GOALS", { fg: palette.accent, bold: true }]])
-    for (const g of goals) put([[fit(g.minute, 7), S.faint], [g.player, { fg: colors[g.side] }]])
+    for (const g of goals)
+      put([
+        [fit(g.minute, 7), S.faint],
+        [g.player, { fg: colors[g.side] }],
+      ])
   }
 }
 
@@ -707,7 +837,12 @@ export function standingsTable(frame: Frame, rect: Rect, id: string, rows: Match
     { label: "W", width: 3, align: "right" as const },
     { label: "D", width: 3, align: "right" as const },
     { label: "L", width: 3, align: "right" as const },
-    ...(rows.some((r) => r.goalsFor || r.goalsAgainst) ? [{ label: "GF", width: 4, align: "right" as const }, { label: "GA", width: 4, align: "right" as const }] : []),
+    ...(rows.some((r) => r.goalsFor || r.goalsAgainst)
+      ? [
+          { label: "GF", width: 4, align: "right" as const },
+          { label: "GA", width: 4, align: "right" as const },
+        ]
+      : []),
     { label: "GD", width: 4, align: "right" as const },
     { label: "Pts", width: 4, align: "right" as const },
     ...(rect.columns >= 90 ? [{ label: "Zone", width: 26 }] : []),
@@ -720,7 +855,18 @@ export function standingsTable(frame: Frame, rect: Rect, id: string, rows: Match
       columns,
       rows: rows.map((r) => ({
         value: r.teamId || r.team,
-        cells: [String(r.rank), `${highlight.includes(r.teamId) ? "▶ " : "  "}${r.team}`, String(r.played), String(r.won), String(r.drawn), String(r.lost), ...(rows.some((x) => x.goalsFor || x.goalsAgainst) ? [String(r.goalsFor), String(r.goalsAgainst)] : []), r.goalDiff, String(r.points), r.note],
+        cells: [
+          String(r.rank),
+          `${highlight.includes(r.teamId) ? "▶ " : "  "}${r.team}`,
+          String(r.played),
+          String(r.won),
+          String(r.drawn),
+          String(r.lost),
+          ...(rows.some((x) => x.goalsFor || x.goalsAgainst) ? [String(r.goalsFor), String(r.goalsAgainst)] : []),
+          r.goalDiff,
+          String(r.points),
+          r.note,
+        ],
       })),
       value: highlight[0] ?? "",
     },

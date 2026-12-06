@@ -1,16 +1,19 @@
 // The scoreboard: leagues on the left, the day's matches in the middle, the highlighted one on the right.
-import { type Frame, type StyleInput, Input, Listbox, type Rect, drawImage, paint, split, text, widthOf } from "tui"
+import { type Frame, type StyleInput, Input, Listbox, type Rect, paint, split, text, widthOf } from "tui"
 import { leagueOf } from "../leagues.ts"
-import { logo } from "../logos.ts"
-import { state, visibleMatches } from "../state.ts"
+import { drawCrest } from "../logos.ts"
+import { isFavourite, isFollowed, state, visibleMatches } from "../state.ts"
 import type { Match, MatchEvent } from "../types.ts"
 import {
   type Row,
   S,
   bigText,
   drawRow,
+  G,
   eventIcon,
   fit,
+  flagOf,
+  inkOn,
   formChips,
   liveDot,
   mix,
@@ -52,7 +55,7 @@ export function drawScores(frame: Frame, body: Rect): void {
 
 function drawSearch(frame: Frame, rect: Rect): void {
   paint(frame, { ...rect, rows: 1 }, { bg: palette.panel })
-  text(frame, rect.x + 1, rect.y, "🔎", undefined, rect)
+  text(frame, rect.x + 1, rect.y, "/", { fg: palette.gold, bg: palette.panel, bold: true }, rect)
   Input.Root(
     frame,
     {
@@ -78,22 +81,59 @@ function drawSearch(frame: Frame, rect: Rect): void {
 }
 
 function drawSidebar(frame: Frame, rect: Rect): void {
-  paint(frame, rect, { bg: "#0d1527" })
-  text(frame, rect.x + 2, rect.y + 1, "COMPETITIONS", { fg: palette.faint, bg: "#0d1527", bold: true })
+  paint(frame, rect, { bg: palette.panel })
+  text(frame, rect.x + 2, rect.y + 1, "COMPETITIONS", { fg: palette.faint, bg: palette.panel, bold: true })
   const counts = new Map<string, number>()
   for (const m of state.matches) counts.set(m.league, (counts.get(m.league) ?? 0) + 1)
   const live = state.matches.filter((m) => m.state === "in").length
   const entries: { code: string; label: Row }[] = [
-    { code: "all", label: [["⚽ ", {}], ["All matches", {}]] },
+    {
+      code: "all",
+      label: [
+        [`${G.ball} `, {}],
+        ["All matches", {}],
+      ],
+    },
     { code: "live", label: [liveDot(frame.time, state.options.animations), [" Live now", { fg: live ? palette.live : undefined }]] },
+    ...(state.favourites.length
+      ? [
+          {
+            code: "fav",
+            label: [
+              ["★ ", { fg: palette.gold }],
+              ["My teams", {}],
+            ] as Row,
+          },
+        ]
+      : []),
     ...state.options.leagues.map((code) => {
       const league = leagueOf(code)
-      return { code, label: [[`${league.flag} `, {}], [league.name, {}]] as Row }
+      return {
+        code,
+        label: [
+          [`${flagOf(league)} `, {}],
+          [league.name, {}],
+        ] as Row,
+      }
     }),
   ]
-  const countOf = (code: string) => (code === "all" ? state.matches.length : code === "live" ? live : counts.get(code) ?? 0)
-  const items = entries.map((e, i) => ({ value: sidebarValue(i, e.code), label: "" }))
-  const current = items[Math.max(0, entries.findIndex((e) => e.code === state.filter))]!.value
+  const countOf = (code: string) =>
+    code === "all"
+      ? state.matches.length
+      : code === "live"
+        ? live
+        : code === "fav"
+          ? state.matches.filter(isFavourite).length
+          : (counts.get(code) ?? 0)
+  // A non-empty label that isn't a digit or letter keeps typeahead off the 0-9 and letter shortcuts.
+  const items = entries.map((e, i) => ({ value: sidebarValue(i, e.code), label: "▸" }))
+  const current =
+    items[
+      Math.max(
+        0,
+        entries.findIndex((e) => e.code === state.filter),
+      )
+    ]!.value
   const area = { x: rect.x, y: rect.y + 3, columns: rect.columns, rows: rect.rows - 3 }
   Listbox.Root(
     frame,
@@ -120,22 +160,35 @@ function drawSidebar(frame: Frame, rect: Rect): void {
         entries.forEach((entry, i) => {
           if (i >= area.rows) return
           const row = { x: area.x, y: area.y + i, columns: area.columns, rows: 1 }
-          Listbox.Item(content, row, (item) => {
-            const on = entry.code === state.filter
-            const focused = content.focused
-            const bg = on ? (focused ? palette.panelHi : "#131d33") : "#0d1527"
-            paint(frame, row, { bg })
-            if (on) text(frame, row.x, row.y, "▌", { fg: entry.code === "live" ? palette.live : leagueOf(entry.code).color, bg })
-            const count = countOf(entry.code)
-            drawRow(frame, row.x + 2, row.y, entry.label, row, { bg, fg: on ? palette.text : count ? palette.dim : palette.faint, bold: on })
-            const tag = count ? String(count) : "–"
-            text(frame, row.x + row.columns - tag.length - 2, row.y, tag, { bg, fg: on ? palette.accent : palette.faint }, row)
-          }, items[i])
+          Listbox.Item(
+            content,
+            row,
+            (item) => {
+              const on = entry.code === state.filter
+              const focused = content.focused
+              const bg = on ? (focused ? palette.panelHi : "#131d33") : palette.panel
+              paint(frame, row, { bg })
+              if (on)
+                text(frame, row.x, row.y, "▌", {
+                  fg: entry.code === "live" ? palette.live : entry.code === "fav" ? palette.gold : leagueOf(entry.code).color,
+                  bg,
+                })
+              const count = countOf(entry.code)
+              drawRow(frame, row.x + 2, row.y, entry.label, row, {
+                bg,
+                fg: on ? palette.text : count ? palette.dim : palette.faint,
+                bold: on,
+              })
+              const tag = count ? String(count) : "–"
+              text(frame, row.x + row.columns - tag.length - 2, row.y, tag, { bg, fg: on ? palette.accent : palette.faint }, row)
+            },
+            items[i],
+          )
         })
       }),
   )
   const hint = "Tab ⇄ switch panel"
-  if (rect.rows > entries.length + 6) text(frame, rect.x + 2, rect.y + rect.rows - 2, hint, { fg: palette.faint, bg: "#0d1527" }, rect)
+  if (rect.rows > entries.length + 6) text(frame, rect.x + 2, rect.y + rect.rows - 2, hint, { fg: palette.faint, bg: palette.panel }, rect)
 }
 
 type ListRow = { kind: "header"; league: string; count: number } | { kind: "match"; match: Match } | { kind: "gap" }
@@ -149,7 +202,11 @@ function drawMatchList(frame: Frame, rect: Rect, matches: Match[]): void {
       [["Couldn't load matches", S.live]],
       [[state.error, S.dim]],
       [["", {}]],
-      [["Press ", S.dim], [" r ", S.key], [" to retry", S.dim]],
+      [
+        ["Press ", S.dim],
+        [" r ", S.key],
+        [" to retry", S.dim],
+      ],
     ])
   } else if (!matches.length) {
     const why = state.search
@@ -158,11 +215,18 @@ function drawMatchList(frame: Frame, rect: Rect, matches: Match[]): void {
         ? "Nothing live right now."
         : `No matches ${relativeDay(state.date).toLowerCase() === "today" ? "today" : `on ${state.date.toDateString()}`}.`
     drawMessage(frame, rect, [
-      [["⚽", {}]],
+      [[G.ball, {}]],
       [["", {}]],
       [[why, S.bold]],
       [["", {}]],
-      [[" ← → ", S.key], [" change day   ", S.dim], [" t ", S.key], [" today   ", S.dim], [" Tab ", S.key], [" competitions", S.dim]],
+      [
+        [" ← → ", S.key],
+        [" change day   ", S.dim],
+        [" t ", S.key],
+        [" today   ", S.dim],
+        [" Tab ", S.key],
+        [" competitions", S.dim],
+      ],
     ])
   }
 
@@ -179,14 +243,15 @@ function drawMatchList(frame: Frame, rect: Rect, matches: Match[]): void {
     for (const match of list) rows.push({ kind: "match", match })
   }
   const ordered = rows.flatMap((r) => (r.kind === "match" ? [r.match] : []))
-  const items = ordered.map((m) => ({ value: m.id, label: "" }))
+  const items = ordered.map((m) => ({ value: m.id, label: "▸" }))
   state.order = ordered.map((m) => m.id)
   if (!ordered.some((m) => m.id === state.selected)) state.selected = ordered[0]?.id ?? ""
 
   // Keep the highlighted match in view, with its league's header when there's room.
   const at = rows.findIndex((r) => r.kind === "match" && r.match.id === state.selected)
   if (at >= 0) {
-    if (at < listOffset + 1) listOffset = Math.max(0, at - (rows[at - 1]?.kind === "header" ? 1 : 0) - (rows[at - 2]?.kind === "gap" ? 0 : 0))
+    if (at < listOffset + 1)
+      listOffset = Math.max(0, at - (rows[at - 1]?.kind === "header" ? 1 : 0) - (rows[at - 2]?.kind === "gap" ? 0 : 0))
     if (at >= listOffset + area.rows) listOffset = at - area.rows + 1
   }
   listOffset = Math.max(0, Math.min(listOffset, Math.max(0, rows.length - area.rows)))
@@ -215,7 +280,7 @@ function drawMatchList(frame: Frame, rect: Rect, matches: Match[]): void {
           } else if (row.kind === "match") {
             Listbox.Item(content, line, () => drawMatchRow(frame, line, row.match, row.match.id === state.selected, content.focused), {
               value: row.match.id,
-              label: "",
+              label: "▸",
             })
           }
         }
@@ -234,13 +299,19 @@ export function onOpen(handler: (match: Match) => void): void {
 
 function drawLeagueHeader(frame: Frame, rect: Rect, code: string, count: number): void {
   const league = leagueOf(code)
-  drawRow(frame, rect.x, rect.y, [
-    ["▍", { fg: league.color }],
-    [` ${league.flag} `, {}],
-    [league.name.toUpperCase(), { fg: league.color, bold: true }],
-    [`  ${league.country}`, S.faint],
-    [`  ·  ${count} ${count === 1 ? "match" : "matches"}`, S.faint],
-  ], rect)
+  drawRow(
+    frame,
+    rect.x,
+    rect.y,
+    [
+      ["▍", { fg: league.color }],
+      [` ${flagOf(league)} `, {}],
+      [league.name.toUpperCase(), { fg: league.color, bold: true }],
+      [`  ${league.country}`, S.faint],
+      [`  ·  ${count} ${count === 1 ? "match" : "matches"}`, S.faint],
+    ],
+    rect,
+  )
 }
 
 function drawMatchRow(frame: Frame, rect: Rect, match: Match, selected: boolean, focused: boolean): void {
@@ -270,12 +341,19 @@ function drawMatchRow(frame: Frame, rect: Rect, match: Match, selected: boolean,
   x += 12
   const homeWon = match.state === "post" && (match.home.score ?? 0) > (match.away.score ?? 0)
   const awayWon = match.state === "post" && (match.away.score ?? 0) > (match.home.score ?? 0)
-  text(frame, x, rect.y, fit(match.home.team.name, nameWidth, "right"), { ...base, fg: palette.text, bold: homeWon || selected }, rect)
+  const star = (name: string) => (isFollowed(name) ? "★ " : "")
+  text(
+    frame,
+    x,
+    rect.y,
+    fit(`${star(match.home.team.name)}${match.home.team.name}`, nameWidth, "right"),
+    { ...base, fg: palette.text, bold: homeWon || selected },
+    rect,
+  )
   x += nameWidth + 1
   text(frame, x, rect.y, "█", { ...base, fg: colors.home }, rect)
   x += 2
-  const score =
-    match.state === "pre" ? "  vs  " : ` ${match.home.score ?? 0} - ${match.away.score ?? 0} `.padStart(6)
+  const score = match.state === "pre" ? "  vs  " : ` ${match.home.score ?? 0} - ${match.away.score ?? 0} `.padStart(6)
   const scoreStyle: StyleInput = flashing
     ? { bg: palette.gold, fg: "#1c1917", bold: true }
     : match.state === "in"
@@ -286,7 +364,14 @@ function drawMatchRow(frame: Frame, rect: Rect, match: Match, selected: boolean,
   x = text(frame, x, rect.y, fit(score, 7, "center"), scoreStyle, rect) + 1
   text(frame, x, rect.y, "█", { ...base, fg: colors.away }, rect)
   x += 2
-  text(frame, x, rect.y, fit(match.away.team.name, nameWidth), { ...base, fg: palette.text, bold: awayWon || selected }, rect)
+  text(
+    frame,
+    x,
+    rect.y,
+    fit(`${match.away.team.name}${star(match.away.team.name) ? " ★" : ""}`, nameWidth),
+    { ...base, fg: palette.text, bold: awayWon || selected },
+    rect,
+  )
   x += nameWidth + 2
   // What's left: goals so far, or where and when it's played.
   const room = rect.x + rect.columns - x - 1
@@ -298,39 +383,49 @@ function drawMatchRow(frame: Frame, rect: Rect, match: Match, selected: boolean,
       : match.state === "pre"
         ? match.venue
         : match.statusDetail
-    const prefix = reds ? "🟥 " : ""
+    const prefix = reds ? `${G.red} ` : ""
     text(frame, x, rect.y, fit(prefix + extra, room), { ...base, fg: palette.faint }, rect)
   }
 }
 
 function lastName(name: string): string {
   const parts = name.split(" ")
-  return parts.length > 1 ? parts.slice(1).join(" ").replace(/^\.\s*/, "") : name
+  return parts.length > 1
+    ? parts
+        .slice(1)
+        .join(" ")
+        .replace(/^\.\s*/, "")
+    : name
 }
 
 function drawPreview(frame: Frame, rect: Rect, match: Match | undefined): void {
-  paint(frame, rect, { bg: "#0d1527" })
+  paint(frame, rect, { bg: palette.panel })
   if (!match) return
-  const bg: `#${string}` = "#0d1527"
+  const bg = palette.panel
   const inner = { x: rect.x + 2, y: rect.y + 1, columns: rect.columns - 4, rows: rect.rows - 2 }
   const league = leagueOf(match.league)
-  text(frame, inner.x, inner.y, `${league.flag} ${league.name}`, { fg: league.color, bg, bold: true }, inner)
+  text(frame, inner.x, inner.y, `${flagOf(league)} ${league.name}`, { fg: league.color, bg, bold: true }, inner)
   const when = match.date.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
   text(frame, inner.x + inner.columns - widthOf(when), inner.y, when, { fg: palette.faint, bg }, inner)
 
   // Crests either side of the score.
-  const crest = Math.min(14, Math.floor((inner.columns - 14) / 2))
-  const crestRows = Math.max(4, Math.min(7, Math.floor(crest / 2)))
+  const crest = Math.max(8, Math.min(16, Math.floor((inner.columns - 18) / 2)))
+  const crestRows = Math.max(4, Math.min(8, Math.floor(crest / 2)))
   const top = inner.y + 2
-  for (const [sideName, x] of [["home", inner.x], ["away", inner.x + inner.columns - crest]] as const) {
+  for (const [sideName, x] of [
+    ["home", inner.x],
+    ["away", inner.x + inner.columns - crest],
+  ] as const) {
     const team = match[sideName].team
-    const image = logo(team.logo)
     const box = { x, y: top, columns: crest, rows: crestRows }
-    if (image) drawImage(frame, box, image)
-    else {
+    if (!drawCrest(frame, box, team.logo, bg)) {
       const color = sideColors(match)[sideName]
       paint(frame, { x: x + 2, y: top + 1, columns: crest - 4, rows: crestRows - 2 }, { bg: color })
-      text(frame, x + Math.floor((crest - team.abbr.length) / 2), top + Math.floor(crestRows / 2), team.abbr, { bg: color, fg: "#f8fafc", bold: true })
+      text(frame, x + Math.floor((crest - team.abbr.length) / 2), top + Math.floor(crestRows / 2), team.abbr, {
+        bg: color,
+        fg: inkOn(color),
+        bold: true,
+      })
     }
     const name = fit(team.short, crest + 2, "center")
     text(frame, x - 1, top + crestRows, name, { fg: palette.text, bg, bold: true }, rect)
@@ -343,10 +438,13 @@ function drawPreview(frame: Frame, rect: Rect, match: Match | undefined): void {
     text(frame, midX + Math.floor((midW - 7) / 2), top + 3, "KICKOFF", { fg: palette.faint, bg })
   } else {
     const digits = bigText(`${match.home.score ?? 0}-${match.away.score ?? 0}`)
-    const style: StyleInput = { fg: match.state === "in" ? "#fecaca" : palette.text, bg, bold: true }
+    const style: StyleInput = { fg: match.state === "in" ? "#fecaca" : palette.text, bg }
     digits.forEach((line, i) => text(frame, midX + Math.floor((midW - widthOf(line)) / 2), top + i, line, style))
     const status = match.state === "in" ? `● ${match.status}` : match.status
-    text(frame, midX + Math.floor((midW - widthOf(status)) / 2), top + 4, status, { ...statusStyle(match, frame.time, state.options.animations), bg })
+    text(frame, midX + Math.floor((midW - widthOf(status)) / 2), top + 6, status, {
+      ...statusStyle(match, frame.time, state.options.animations),
+      bg,
+    })
   }
 
   let y = top + crestRows + 2
@@ -369,17 +467,50 @@ function drawPreview(frame: Frame, rect: Rect, match: Match | undefined): void {
     y++
   }
   line([["MATCH INFO", { fg: palette.faint, bold: true }]])
-  if (match.venue) line([["🏟  ", {}], [`${match.venue}${match.city ? `, ${match.city}` : ""}`, S.dim]])
-  if (match.attendance) line([["👥 ", {}], [match.attendance.toLocaleString(), S.dim]])
-  if (match.broadcasts.length) line([["📺 ", {}], [match.broadcasts.join(", "), S.dim]])
-  if (match.home.record) line([["📊 ", {}], [`${match.home.team.abbr} ${match.home.record}  ·  ${match.away.team.abbr} ${match.away.record}`, S.dim]])
+  if (match.venue)
+    line([
+      [fit("Venue", 8), S.faint],
+      [`${match.venue}${match.city ? `, ${match.city}` : ""}`, S.dim],
+    ])
+  if (match.attendance)
+    line([
+      [fit("Crowd", 8), S.faint],
+      [match.attendance.toLocaleString(), S.dim],
+    ])
+  if (match.broadcasts.length)
+    line([
+      [fit("TV", 8), S.faint],
+      [match.broadcasts.join(", "), S.dim],
+    ])
+  if (match.home.record)
+    line([
+      [fit("Record", 8), S.faint],
+      [`${match.home.team.abbr} ${match.home.record}  ·  ${match.away.team.abbr} ${match.away.record}`, S.dim],
+    ])
   y = inner.y + inner.rows - 1
-  drawRow(frame, inner.x, y, [[" ⏎ ", S.key], [" full match centre", S.dim]], inner, { bg })
+  drawRow(
+    frame,
+    inner.x,
+    y,
+    [
+      [" ⏎ ", S.key],
+      [" full match centre", S.dim],
+    ],
+    inner,
+    { bg },
+  )
 }
 
 function eventRow(e: MatchEvent, width: number): Row {
   const label = `${eventIcon(e.kind)} ${e.player}${e.kind === "own-goal" ? " (OG)" : e.kind === "penalty-goal" ? " (P)" : ""}`
   const minute = fit(e.minute, 7, "right")
-  if (e.side === "away") return [[fit(label, width - 8, "right"), S.text], [minute, S.faint]]
-  return [[fit(e.minute, 6), S.faint], [fit(label, width - 6), S.text]]
+  if (e.side === "away")
+    return [
+      [fit(label, width - 8, "right"), S.text],
+      [minute, S.faint],
+    ]
+  return [
+    [fit(e.minute, 6), S.faint],
+    [fit(label, width - 6), S.text],
+  ]
 }

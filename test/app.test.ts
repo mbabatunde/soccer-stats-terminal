@@ -1,14 +1,22 @@
 // Runs the app on a test screen against the demo provider: no network, no terminal.
 import assert from "node:assert/strict"
+import { mkdtempSync, readFileSync, readdirSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { after, before, test } from "node:test"
 import { createTestApp } from "tui"
 import { detailFrom } from "../src/api.ts"
 import { attach, keys, view } from "../src/app.ts"
 import { parseDate, parseLeagues } from "../src/cli.ts"
 import { demo, resetDemo } from "../src/demo.ts"
+import { toCsv } from "../src/export.ts"
 import { DEFAULT_LEAGUES, resolveLeague } from "../src/leagues.ts"
 import { refreshScores, state } from "../src/state.ts"
 import { theme } from "../src/ui.ts"
+
+// Saves and the followed-teams file go to a scratch folder, never the user's own.
+const exportDir = mkdtempSync(join(tmpdir(), "soccer-test-"))
+process.env.SOCCER_CONFIG = join(exportDir, "config.json")
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const screen = (t: ReturnType<typeof createTestApp>) => {
@@ -42,7 +50,12 @@ before(() => {
       matchId: null,
       tab: "overview",
       refresh: 5,
-      images: false,
+      images: "off",
+      colors: null,
+      highContrast: false,
+      emoji: true,
+      favourites: [],
+      out: exportDir,
       animations: false,
       mouse: true,
       standings: null,
@@ -120,6 +133,111 @@ test("the help dialog opens and closes", async () => {
   assert.equal(state.help, false)
 })
 
+test("number keys pick a competition, and 0 shows them all", async () => {
+  t.press("2")
+  assert.equal(state.filter, "esp.1")
+  const shown = await until(t, "Barcelona")
+  assert.doesNotMatch(shown, /█ Manchester City/)
+  t.press("0")
+  await until(t, "Manchester City")
+  assert.equal(state.filter, "all")
+})
+
+test("n jumps to the next live match", async () => {
+  t.press("n")
+  await until(t, "1 Overview")
+  assert.equal(state.detailId, "demo-live")
+  t.press("escape")
+  await until(t, "COMPETITIONS")
+})
+
+test("the go-to palette finds and opens a match", async () => {
+  t.press(":")
+  assert.equal(t.focused(), "palette/field")
+  await until(t, "Go to")
+  t.type("barc")
+  await until(t, "Real Madrid v Barcelona")
+  t.press("enter")
+  await until(t, "1 Overview")
+  assert.equal(state.detailId, "demo-ft")
+  assert.equal(state.palette.open, false)
+  t.press("escape")
+  await until(t, "COMPETITIONS")
+})
+
+/** Waits for a file in the export folder whose name matches. */
+async function saved(pattern: RegExp, ms = 3000): Promise<string> {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    const name = readdirSync(exportDir).find((f) => pattern.test(f))
+    if (name) return join(exportDir, name)
+    await wait(50)
+  }
+  assert.fail(`nothing matching ${pattern} was saved in ${exportDir}`)
+}
+
+test("following a team from the palette fills the My teams filter", async () => {
+  t.press(":")
+  t.type("follow chel")
+  await until(t, "★ Chelsea")
+  t.press("enter")
+  assert.deepEqual(state.favourites, ["chelsea"])
+  t.press("f")
+  assert.equal(state.filter, "fav")
+  const shown = await until(t, "My teams")
+  assert.match(shown, /Chelsea/)
+  assert.doesNotMatch(shown, /Barcelona/)
+  t.press("f")
+  assert.equal(state.filter, "all")
+  await until(t, "Barcelona")
+  assert.match(readFileSync(await saved(/^config\.json$/), "utf8"), /chelsea/)
+})
+
+test("e saves the scoreboard as an Excel workbook and as CSV", async () => {
+  t.press("e")
+  await until(t, "Save game data")
+  t.press("x")
+  const xlsx = readFileSync(await saved(/^matches-.*\.xlsx$/))
+  assert.equal(xlsx.subarray(0, 2).toString(), "PK")
+  assert.ok(xlsx.includes("xl/worksheets/sheet1.xml"))
+  t.press("e")
+  t.press("c")
+  const csv = readFileSync(await saved(/^matches-.*\.csv$/), "utf8")
+  assert.ok(csv.startsWith("\uFEFFDate,Kick-off,Competition,Status,Home,Home goals,Away goals,Away"))
+  assert.match(csv, /Manchester City/)
+  assert.ok(csv.includes("\r\n"))
+})
+
+test("a match exports as a workbook with a sheet for each table", async () => {
+  t.press("enter")
+  await until(t, "1 Overview")
+  while (!state.detail) await wait(20)
+  t.press("e")
+  t.press("b")
+  const folder = await saved(/-vs-.*-csv$/)
+  const files = readdirSync(folder)
+  assert.ok(files.some((f) => f.endsWith("summary.csv")))
+  assert.ok(files.some((f) => f.endsWith("stats.csv")))
+  await saved(/-vs-.*\.xlsx$/)
+  t.press("escape")
+  await until(t, "COMPETITIONS")
+})
+
+test("CSV cells are quoted, and formulas are defused", () => {
+  const csv = toCsv({
+    name: "x",
+    columns: [{ label: "A" }, { label: "B" }, { label: "C" }],
+    rows: [
+      ['say "hi", ok', "=SUM(A1)", -2],
+      [null, "line\nbreak", 1.5],
+    ],
+  })
+  const lines = csv.slice(1).split("\r\n")
+  assert.equal(lines[0], "A,B,C")
+  assert.equal(lines[1], `"say ""hi"", ok",'=SUM(A1),-2`)
+  assert.equal(lines[2], `,"line\nbreak",1.5`)
+})
+
 test("dates, leagues and aliases parse", () => {
   const now = new Date(2026, 11, 6, 9)
   assert.equal(parseDate("today", now)?.getDate(), 6)
@@ -144,7 +262,11 @@ test("a match summary is read into stats, events and lineups", () => {
           date: "2026-12-06T20:00Z",
           status: { displayClock: "67'", clock: 4020, period: 2, type: { state: "in", name: "STATUS_SECOND_HALF", shortDetail: "67'" } },
           competitors: [
-            { homeAway: "home", score: "2", team: { id: "10", displayName: "Home FC", abbreviation: "HOM", color: "000000", alternateColor: "ff0000" } },
+            {
+              homeAway: "home",
+              score: "2",
+              team: { id: "10", displayName: "Home FC", abbreviation: "HOM", color: "000000", alternateColor: "ff0000" },
+            },
             { homeAway: "away", score: "1", team: { id: "20", displayName: "Away FC", abbreviation: "AWY", color: "0000ff" } },
           ],
         },
@@ -152,15 +274,53 @@ test("a match summary is read into stats, events and lineups", () => {
     },
     boxscore: {
       teams: [
-        { team: { id: "10" }, statistics: [{ name: "possessionPct", displayValue: "61.2" }, { name: "totalPasses", displayValue: "500" }, { name: "accuratePasses", displayValue: "430" }, { name: "passPct", displayValue: "0.9" }] },
-        { team: { id: "20" }, statistics: [{ name: "possessionPct", displayValue: "38.8" }, { name: "totalPasses", displayValue: "300" }, { name: "accuratePasses", displayValue: "240" }, { name: "passPct", displayValue: "0.8" }] },
+        {
+          team: { id: "10" },
+          statistics: [
+            { name: "possessionPct", displayValue: "61.2" },
+            { name: "totalPasses", displayValue: "500" },
+            { name: "accuratePasses", displayValue: "430" },
+            { name: "passPct", displayValue: "0.9" },
+          ],
+        },
+        {
+          team: { id: "20" },
+          statistics: [
+            { name: "possessionPct", displayValue: "38.8" },
+            { name: "totalPasses", displayValue: "300" },
+            { name: "accuratePasses", displayValue: "240" },
+            { name: "passPct", displayValue: "0.8" },
+          ],
+        },
       ],
     },
     keyEvents: [
-      { id: "e1", type: { type: "goal", text: "Goal" }, clock: { value: 600, displayValue: "10'" }, period: { number: 1 }, team: { id: "10" }, participants: [{ athlete: { displayName: "A Striker" } }], scoringPlay: true },
+      {
+        id: "e1",
+        type: { type: "goal", text: "Goal" },
+        clock: { value: 600, displayValue: "10'" },
+        period: { number: 1 },
+        team: { id: "10" },
+        participants: [{ athlete: { displayName: "A Striker" } }],
+        scoringPlay: true,
+      },
       { id: "e2", type: { type: "start-delay", text: "Delay" }, clock: { value: 700, displayValue: "12'" }, team: { id: "20" } },
     ],
-    rosters: [{ team: { id: "10" }, formation: "4-4-2", roster: [{ starter: true, jersey: "9", athlete: { id: "p", displayName: "A Striker", lastName: "Striker" }, position: { abbreviation: "F" }, stats: [{ name: "totalGoals", value: 1 }] }] }],
+    rosters: [
+      {
+        team: { id: "10" },
+        formation: "4-4-2",
+        roster: [
+          {
+            starter: true,
+            jersey: "9",
+            athlete: { id: "p", displayName: "A Striker", lastName: "Striker" },
+            position: { abbreviation: "F" },
+            stats: [{ name: "totalGoals", value: 1 }],
+          },
+        ],
+      },
+    ],
   }
   const detail = detailFrom(summary, "eng.1")
   assert.equal(detail.match.league, "esp.1")

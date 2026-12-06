@@ -4,47 +4,153 @@ import type { Match, Team } from "./types.ts"
 
 export type Hex = `#${string}`
 
-export const palette = {
+/** The dark palette: every text color reads at 4.5:1 or better on the panels it sits on. */
+const DARK = {
   bg: "#0b1220",
   panel: "#111a2e",
-  panelHi: "#18233d",
-  line: "#22304f",
-  text: "#e2e8f0",
-  dim: "#94a3b8",
-  faint: "#475569",
+  panelHi: "#1c2a4a",
+  line: "#2a3a5c",
+  text: "#eef2f7",
+  dim: "#b4c0d3",
+  faint: "#8392ab",
   accent: "#22c55e",
   accentDim: "#166534",
-  live: "#ef4444",
+  live: "#f05252",
   gold: "#facc15",
-  blue: "#38bdf8",
+  blue: "#4cc3f5",
   pitch: "#14532d",
   pitchAlt: "#166534",
-  pitchLine: "#bbf7d0",
-} as const
+  pitchLine: "#d1fae5",
+}
 
-export const S = {
-  text: { fg: palette.text },
-  dim: { fg: palette.dim },
-  faint: { fg: palette.faint },
-  bold: { fg: palette.text, bold: true },
-  accent: { fg: palette.accent, bold: true },
-  live: { fg: palette.live, bold: true },
-  gold: { fg: palette.gold, bold: true },
-  blue: { fg: palette.blue },
-  key: { fg: "#0b1220", bg: palette.dim, bold: true },
-  header: { fg: palette.text, bg: palette.panel },
-  headerBold: { fg: palette.text, bg: palette.panel, bold: true },
-} satisfies Record<string, StyleInput>
+/** For bright rooms, small fonts and tired eyes: pure black, white text, saturated colors. */
+const HIGH_CONTRAST: typeof DARK = {
+  bg: "#000000",
+  panel: "#0a0a0a",
+  panelHi: "#1e3a8a",
+  line: "#6b7280",
+  text: "#ffffff",
+  dim: "#f1f5f9",
+  faint: "#d1d5db",
+  accent: "#4ade80",
+  accentDim: "#15803d",
+  live: "#ff5c5c",
+  gold: "#fde047",
+  blue: "#7dd3fc",
+  pitch: "#052e16",
+  pitchAlt: "#14532d",
+  pitchLine: "#ffffff",
+}
 
-export const theme = {
-  ...defaultTheme,
-  primary: { fg: palette.accent, bold: true },
-  highlight: { bg: palette.panelHi, bold: true },
-  selected: { fg: palette.accent },
-  heading: { fg: palette.text, bold: true },
-  muted: { fg: palette.faint },
-  border: { fg: palette.line },
-  match: { fg: palette.gold, bold: true },
+export const palette: Record<keyof typeof DARK, Hex> = { ...(DARK as Record<keyof typeof DARK, Hex>) }
+
+function styles() {
+  return {
+    text: { fg: palette.text },
+    dim: { fg: palette.dim },
+    faint: { fg: palette.faint },
+    bold: { fg: palette.text, bold: true },
+    accent: { fg: palette.accent, bold: true },
+    live: { fg: palette.live, bold: true },
+    gold: { fg: palette.gold, bold: true },
+    blue: { fg: palette.blue },
+    key: { fg: palette.bg, bg: palette.dim, bold: true },
+    header: { fg: palette.text, bg: palette.panel },
+    headerBold: { fg: palette.text, bg: palette.panel, bold: true },
+  } satisfies Record<string, StyleInput>
+}
+
+export const S = styles()
+
+function themeOf() {
+  return {
+    ...defaultTheme,
+    primary: { fg: palette.accent, bold: true },
+    highlight: { bg: palette.panelHi, bold: true },
+    selected: { fg: palette.accent, bold: true },
+    heading: { fg: palette.text, bold: true },
+    muted: { fg: palette.faint },
+    border: { fg: palette.line },
+    match: { fg: palette.gold, bold: true },
+  }
+}
+
+export const theme = themeOf()
+
+/** Glyphs that can be emoji: one place to swap them all for plain text with `--no-emoji`. */
+export const G = {
+  ball: "⚽",
+  yellow: "🟨",
+  red: "🟥",
+  screen: "📺",
+  emoji: true,
+}
+
+/** Sets how the app looks; call before the first frame. */
+export function setLook(options: { highContrast: boolean; emoji: boolean }): void {
+  Object.assign(palette, options.highContrast ? HIGH_CONTRAST : DARK)
+  Object.assign(S, styles())
+  Object.assign(theme, themeOf())
+  if (!options.emoji) Object.assign(G, { ball: "●", yellow: "YC", red: "RC", screen: "TV", emoji: false })
+}
+
+/** A competition's flag, or its short name in brackets without emoji. */
+export function flagOf(league: { flag: string; short: string }): string {
+  return G.emoji ? league.flag : `[${league.short}]`
+}
+
+const BOLD = 1
+const DIM = 2
+const ITALIC = 4
+const UNDERLINE = 8
+const INVERSE = 16
+const STRIKE = 32
+const RGB_FLAG = 16777216
+const PACKED = 2147483648
+const solid = new Map<number, number>()
+
+function colorOf(code: number): StyleInput["fg"] {
+  if (code < 0) return undefined
+  if (code & RGB_FLAG) return `#${(code & 0xffffff).toString(16).padStart(6, "0")}`
+  return code
+}
+
+/**
+ * Gives every cell the app's background, and default text its color: the screen then reads the
+ * same on a light terminal theme as a dark one, instead of pale text on white.
+ */
+export function solidify(frame: Frame): void {
+  const { cells, styles: table } = frame
+  const bgCode = RGB_FLAG | Number.parseInt(palette.bg.slice(1), 16)
+  const fgCode = RGB_FLAG | Number.parseInt(palette.text.slice(1), 16)
+  const ids = cells.styles
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i]!
+    if (id & PACKED) continue
+    let next = solid.get(id)
+    if (next === undefined) {
+      const fg = table.foregrounds[id] ?? -1
+      const bg = table.backgrounds[id] ?? -1
+      if (fg >= 0 && bg >= 0) {
+        next = id
+      } else {
+        const attrs = table.attributes[id] ?? 0
+        next = table.style({
+          fg: colorOf(fg < 0 ? fgCode : fg),
+          bg: colorOf(bg < 0 ? bgCode : bg),
+          bold: (attrs & BOLD) !== 0,
+          dim: (attrs & DIM) !== 0,
+          italic: (attrs & ITALIC) !== 0,
+          underline: (attrs & UNDERLINE) !== 0,
+          inverse: (attrs & INVERSE) !== 0,
+          strikethrough: (attrs & STRIKE) !== 0,
+          link: table.links[id] || undefined,
+        })
+      }
+      solid.set(id, next)
+    }
+    ids[i] = next
+  }
 }
 
 /** One styled run of text in a row. */
@@ -104,7 +210,8 @@ export function sideColors(match: Match): { home: `#${string}`; away: `#${string
   const home = teamColor(match.home.team)
   let away = teamColor(match.away.team)
   if (distance(home, away) < 0.25) {
-    away = distance(home, match.away.team.altColor) >= 0.25 && luminance(match.away.team.altColor) > 0.02 ? match.away.team.altColor : "#e2e8f0"
+    away =
+      distance(home, match.away.team.altColor) >= 0.25 && luminance(match.away.team.altColor) > 0.02 ? match.away.team.altColor : "#e2e8f0"
   }
   return { home, away }
 }
@@ -123,26 +230,26 @@ export function pulse(time: number, period = 1200): number {
 }
 
 const DIGITS: Record<string, string[]> = {
-  "0": ["▄▀▀▄", "█  █", "▀▄▄▀"],
-  "1": [" ▄█ ", "  █ ", " ▄█▄"],
-  "2": ["▄▀▀▄", " ▄▀ ", "█▄▄▄"],
-  "3": ["▀▀▀█", " ▀▀▄", "▄▄▄▀"],
-  "4": ["█  █", "▀▀▀█", "   █"],
-  "5": ["█▀▀▀", "▀▀▀▄", "▄▄▄▀"],
-  "6": ["▄▀▀▀", "█▀▀▄", "▀▄▄▀"],
-  "7": ["▀▀▀█", "  █ ", " █  "],
-  "8": ["▄▀▀▄", "▄▀▀▄", "▀▄▄▀"],
-  "9": ["▄▀▀▄", "▀▄▄█", "▄▄▄▀"],
-  "-": ["    ", "▀▀▀▀", "    "],
-  " ": ["  ", "  ", "  "],
+  "0": ["████", "█  █", "█  █", "█  █", "████"],
+  "1": ["  █ ", " ██ ", "  █ ", "  █ ", " ███"],
+  "2": ["████", "   █", "████", "█   ", "████"],
+  "3": ["████", "   █", " ███", "   █", "████"],
+  "4": ["█  █", "█  █", "████", "   █", "   █"],
+  "5": ["████", "█   ", "████", "   █", "████"],
+  "6": ["████", "█   ", "████", "█  █", "████"],
+  "7": ["████", "   █", "  █ ", " █  ", " █  "],
+  "8": ["████", "█  █", "████", "█  █", "████"],
+  "9": ["████", "█  █", "████", "   █", "████"],
+  "-": ["   ", "   ", "███", "   ", "   "],
+  " ": ["  ", "  ", "  ", "  ", "  "],
 }
 
-/** Rows of block digits, three tall: the score in the match header. */
+/** Rows of block digits, five tall: the score in the match header and preview. */
 export function bigText(value: string): string[] {
-  const rows = ["", "", ""]
+  const rows = ["", "", "", "", ""]
   for (const ch of value) {
     const glyph = DIGITS[ch] ?? DIGITS[" "]!
-    for (let i = 0; i < 3; i++) rows[i] += `${glyph[i]} `
+    for (let i = 0; i < 5; i++) rows[i] += `${glyph[i]}  `
   }
   return rows.map((r) => r.trimEnd())
 }
@@ -212,7 +319,10 @@ export function drawPitch(frame: Frame, rect: Rect, options: { stripes?: boolean
   const boxRows = Math.max(3, Math.round(rows * 0.55))
   const boxTop = y + Math.floor((rows - boxRows) / 2)
   const boxCols = Math.max(3, Math.round(columns * 0.14))
-  for (const [edge, dir] of [[x, 1], [x + columns - 1, -1]] as const) {
+  for (const [edge, dir] of [
+    [x, 1],
+    [x + columns - 1, -1],
+  ] as const) {
     const inner = edge + dir * boxCols
     for (let row = 0; row < boxRows; row++) line("│", inner, boxTop + row)
     for (let col = 1; col < boxCols; col++) {
@@ -238,7 +348,8 @@ export function grassAt(rect: Rect, x: number, y: number, vertical: boolean): He
 export function drawPitchVertical(frame: Frame, rect: Rect): Rect {
   const { x, y, columns, rows } = rect
   for (let row = 0; row < rows; row++) paint(frame, { x, y: y + row, columns, rows: 1 }, { bg: grassAt(rect, x, y + row, true) })
-  const line = (value: string, cx: number, cy: number) => text(frame, cx, cy, value, { fg: palette.pitchLine, bg: grassAt(rect, cx, cy, true) }, rect)
+  const line = (value: string, cx: number, cy: number) =>
+    text(frame, cx, cy, value, { fg: palette.pitchLine, bg: grassAt(rect, cx, cy, true) }, rect)
   for (let col = 1; col < columns - 1; col++) {
     line("─", x + col, y)
     line("─", x + col, y + rows - 1)
@@ -260,7 +371,10 @@ export function drawPitchVertical(frame: Frame, rect: Rect): Rect {
   const boxW = Math.max(9, Math.round(columns * 0.44))
   const boxH = Math.max(2, Math.round(rows * 0.14))
   const left = x + Math.floor((columns - boxW) / 2)
-  for (const [edge, dir] of [[y, 1], [y + rows - 1, -1]] as const) {
+  for (const [edge, dir] of [
+    [y, 1],
+    [y + rows - 1, -1],
+  ] as const) {
     const inner = edge + dir * boxH
     for (let col = 1; col < boxW - 1; col++) line("─", left + col, inner)
     for (let row = 1; row < boxH; row++) {
@@ -293,22 +407,21 @@ export function eventIcon(kind: string): string {
   switch (kind) {
     case "goal":
     case "penalty-goal":
-      return "⚽"
     case "own-goal":
-      return "⚽"
+      return G.emoji ? G.ball : "● "
     case "penalty-miss":
       return "✗ "
     case "yellow":
-      return "🟨"
+      return G.yellow
     case "second-yellow":
     case "red":
-      return "🟥"
+      return G.red
     case "sub":
       return "⇄ "
     case "var":
-      return "📺"
+      return G.emoji ? G.screen : "VR"
     case "period":
-      return "⏱ "
+      return "◷ "
     default:
       return "• "
   }

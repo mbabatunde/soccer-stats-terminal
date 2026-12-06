@@ -13,7 +13,10 @@ export function spinner(frame: Frame): string {
 export function drawHeader(frame: Frame, rect: Rect): void {
   const animate = state.options.animations
   paint(frame, rect, S.header)
-  const title: Row = [[" ⚽ ", { bg: palette.accent, fg: "#052e16", bold: true }], [" SOCCER STATS ", { bg: palette.accentDim, fg: "#dcfce7", bold: true }]]
+  const title: Row = [
+    [" ⚽ ", { bg: palette.accent, fg: "#052e16", bold: true }],
+    [" SOCCER STATS ", { bg: palette.accentDim, fg: "#dcfce7", bold: true }],
+  ]
   let x = drawRow(frame, rect.x, rect.y, title, rect)
   x += 2
   let crumb: Row
@@ -55,7 +58,10 @@ export function drawHeader(frame: Frame, rect: Rect): void {
     const updated = state.screen === "match" ? state.detailUpdatedAt : state.updatedAt
     const wait = Math.max(0, Math.ceil((state.nextAt - Date.now()) / 1000))
     if (updated) {
-      right.push([`updated ${new Date(updated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`, { fg: palette.dim }])
+      right.push([
+        `updated ${new Date(updated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`,
+        { fg: palette.dim },
+      ])
       if (state.screen !== "standings") right.push([`  ⟳ ${wait}s`, { fg: palette.faint }])
     }
   }
@@ -106,7 +112,14 @@ export function drawToasts(frame: Frame): void {
     paint(frame, rect, { bg: "#0f172a" })
     drawBox(frame.cells, rect, { border: "rounded", style: frame.styles.style({ fg: accent, bg: "#0f172a" }) })
     const icon = t.kind === "goal" ? "⚽ " : t.kind === "red" ? "🟥 " : t.kind === "kickoff" ? "▶ " : t.kind === "fulltime" ? "■ " : "• "
-    text(frame, x + 2, y + 1, fit(`${icon}${t.title}`, width - 4), { fg: flashing ? accent : palette.text, bg: "#0f172a", bold: true }, rect)
+    text(
+      frame,
+      x + 2,
+      y + 1,
+      fit(`${icon}${t.title}`, width - 4),
+      { fg: flashing ? accent : palette.text, bg: "#0f172a", bold: true },
+      rect,
+    )
     text(frame, x + 2, y + 2, fit(t.body, width - 4), { fg: palette.dim, bg: "#0f172a" }, rect)
     if (flashing || t.slide.moving) frame.animate()
     y += 4
@@ -118,41 +131,67 @@ const HELP: [string, string][] = [
   ["↑ ↓  j k", "Move between matches"],
   ["⏎ / click", "Open match centre"],
   ["← →  [ ]", "Previous / next day"],
-  ["t", "Jump to today"],
-  ["Tab", "Switch between leagues and matches"],
-  ["/", "Search teams (Esc clears)"],
+  ["0", "All competitions"],
+  ["1-9", "One competition (sidebar order)"],
+  ["f", "Only the teams you follow"],
   ["l", "Live matches only"],
+  ["Tab", "Switch panel"],
+  ["/", "Search teams (Esc clears)"],
   ["s", "League standings"],
+  ["t", "Jump to today"],
   ["", ""],
   ["Match centre", ""],
   ["← →  1-7", "Switch tab"],
   ["↑ ↓  PgUp PgDn", "Scroll"],
+  ["[ ]", "Previous / next match"],
+  ["f  F", "Follow home / away team"],
   ["o", "Open match page in browser"],
   ["Esc / ⌫", "Back to scores"],
   ["", ""],
+  ["Standings", ""],
+  ["← →  1-9", "Change competition"],
+  ["", ""],
   ["Anywhere", ""],
+  [":  Ctrl+K", "Go to anything: type to find"],
+  ["h", "Today's scores"],
+  ["n", "Next live match"],
+  ["e", "Save as Excel / CSV"],
   ["r", "Refresh now"],
   ["?", "This help"],
   ["q  Ctrl+C", "Quit"],
 ]
 
+/** Where the help splits into a second column when the screen is wide enough. */
+const HELP_BREAK = HELP.findIndex(([key]) => key === "Standings")
+
 export function drawHelp(frame: Frame): void {
+  const twoColumns = frame.rect.columns >= 108 && HELP.length + 4 > frame.rect.rows - 2
+  const columns = twoColumns ? [HELP.slice(0, HELP_BREAK - 1), HELP.slice(HELP_BREAK)] : [HELP]
+  const tall = Math.max(...columns.map((c) => c.length))
+  const colWidth = 54
   Dialog.Root(
     frame,
     { id: "help", label: "Help", open: state.help, onOpenChange: (open) => (state.help = open), title: " Keyboard " },
     (root) => {
-      const rect = center(frame.rect, Math.min(56, frame.rect.columns - 2), Math.min(HELP.length + 4, frame.rect.rows - 2))
+      const rect = center(
+        frame.rect,
+        Math.min(colWidth * columns.length + 2, frame.rect.columns - 2),
+        Math.min(tall + 4, frame.rect.rows - 2),
+      )
       Dialog.Content(root, rect, (content) => {
         const inner = content.rect
-        HELP.forEach(([key, label], i) => {
-          if (i + 1 >= inner.rows) return
-          const y = inner.y + 1 + i
-          if (!label && key) {
-            text(frame, inner.x + 2, y, key.toUpperCase(), { fg: palette.accent, bold: true }, inner)
-          } else if (key) {
-            text(frame, inner.x + 4, y, fit(key, 16), { fg: palette.gold, bold: true }, inner)
-            text(frame, inner.x + 21, y, label, S.text, inner)
-          }
+        columns.forEach((list, c) => {
+          const x0 = inner.x + c * colWidth
+          list.forEach(([key, label], i) => {
+            if (i + 1 >= inner.rows) return
+            const y = inner.y + 1 + i
+            if (!label && key) {
+              text(frame, x0 + 2, y, key.toUpperCase(), { fg: palette.accent, bold: true }, inner)
+            } else if (key) {
+              text(frame, x0 + 4, y, fit(key, 16), { fg: palette.gold, bold: true }, inner)
+              text(frame, x0 + 21, y, fit(label, colWidth - 22), S.text, inner)
+            }
+          })
         })
         const tip = "Esc to close"
         text(frame, inner.x + inner.columns - widthOf(tip) - 2, inner.y + inner.rows - 1, tip, S.faint, inner)

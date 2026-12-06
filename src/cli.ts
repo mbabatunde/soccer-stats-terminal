@@ -2,8 +2,11 @@
 import { parseArgs } from "node:util"
 import pkg from "../package.json" with { type: "json" }
 import { type Provider, espn } from "./api.ts"
+import { loadConfig } from "./config.ts"
 import { demo } from "./demo.ts"
+import { type Export, type ExportFormat, detailExport, matchesExport, saveExport, standingsExport, tidyPath } from "./export.ts"
 import { DEFAULT_LEAGUES, LEAGUES, leagueOf, resolveLeague } from "./leagues.ts"
+import type { ImageMode } from "./logos.ts"
 import { type Options, TABS, type Tab } from "./state.ts"
 import type { Match, MatchDetail } from "./types.ts"
 
@@ -38,10 +41,19 @@ ${bold("WHAT TO SHOW")}
 ${bold("OUTPUT")}
       --list             Print the scores (or, with --match, full match stats) and exit
       --json             Print JSON and exit, for scripts
+  -e, --export <fmt>     Save what would be shown as a spreadsheet and exit: xlsx (Excel), csv,
+                         or both. Works with --match, --standings and the score filters.
+  -o, --out <path>       Folder (or .xlsx / .csv file name) to save into ${dim("(default: here; in the app, Downloads)")}
 
 ${bold("BEHAVIOUR")}
   -r, --refresh <sec>    Seconds between live updates ${dim("(default 15, minimum 5)")}
-      --no-images        Don't draw club crests
+      --images <mode>    How to draw club crests: auto, kitty (sharp, true pictures), hd
+                         (smooth quarter-block art), blocks, or off ${dim("(default auto)")}
+      --no-images        Same as --images off
+      --colors <depth>   Force the color depth: truecolor, 256 or 16
+      --high-contrast    Black background, pure white text, brighter colors
+      --no-emoji         Plain symbols in place of emoji (for fonts that draw them badly)
+      --fav <teams>      Teams to follow, comma-separated (saved ones load too); f in the app
       --no-animations    Keep everything still
       --no-mouse         Leave the mouse to the terminal (for selecting text)
       --bell             Ring the terminal bell on goals and red cards
@@ -59,8 +71,12 @@ ${bold("EXAMPLES")}
   soccer -l laliga -s                  The LaLiga table
   soccer --list --live                 Live scores as plain text
   soccer -m 401879213 --list           A match report as plain text
+  soccer -m 401879213 --export xlsx    A match saved as an Excel workbook, a sheet a table
+  soccer -l epl -s -e csv -o table.csv The Premier League table as a CSV file
+  soccer -d yesterday -e both          Yesterday's results as Excel and CSV
 
-${bold("KEYS")}  ↑↓ move · ⏎ open · ←→ day / tab · Tab panels · / search · l live · s table · ? help · q quit
+${bold("KEYS")}  : or Ctrl+K go to anything · ↑↓ move · ⏎ open · ←→ day / tab · 0-9 competition · f my teams
+      n next live · h today · [ ] prev/next match · / search · s table · e export · ? help · q quit
 `
 
 function fail(message: string): never {
@@ -85,7 +101,10 @@ export function parseDate(input: string, now = new Date()): Date | null {
 }
 
 export function parseLeagues(values: string[]): string[] {
-  const names = values.flatMap((v) => v.split(",")).map((v) => v.trim()).filter(Boolean)
+  const names = values
+    .flatMap((v) => v.split(","))
+    .map((v) => v.trim())
+    .filter(Boolean)
   if (!names.length) return [...DEFAULT_LEAGUES]
   if (names.some((n) => n.toLowerCase() === "all")) return LEAGUES.map((l) => l.code)
   const codes: string[] = []
@@ -147,20 +166,36 @@ function printDetail(d: MatchDetail): void {
   if (events.length) {
     process.stdout.write(`${bold("Events")}\n`)
     for (const e of events) {
-      const icon = e.kind.includes("goal") && e.kind !== "penalty-miss" ? "⚽" : e.kind === "yellow" ? "🟨" : e.kind === "red" || e.kind === "second-yellow" ? "🟥" : e.kind === "sub" ? "⇄ " : "• "
-      const who = e.kind === "sub" ? `${e.player} for ${e.secondary}` : e.player + (e.secondary && e.kind.includes("goal") ? dim(` (${e.secondary})`) : "")
+      const icon =
+        e.kind.includes("goal") && e.kind !== "penalty-miss"
+          ? "⚽"
+          : e.kind === "yellow"
+            ? "🟨"
+            : e.kind === "red" || e.kind === "second-yellow"
+              ? "🟥"
+              : e.kind === "sub"
+                ? "⇄ "
+                : "• "
+      const who =
+        e.kind === "sub"
+          ? `${e.player} for ${e.secondary}`
+          : e.player + (e.secondary && e.kind.includes("goal") ? dim(` (${e.secondary})`) : "")
       const teamName = e.side === "home" ? m.home.team.abbr : m.away.team.abbr
       process.stdout.write(`  ${dim(e.minute.padStart(7))}  ${icon} ${dim(teamName.padEnd(4))} ${who}\n`)
     }
     process.stdout.write("\n")
   }
   if (d.stats.length) {
-    process.stdout.write(`${bold("Stats")}${" ".repeat(w - 18)}${bold(m.home.team.abbr.padStart(4))}  ${bold(m.away.team.abbr.padStart(4))}\n`)
+    process.stdout.write(
+      `${bold("Stats")}${" ".repeat(w - 18)}${bold(m.home.team.abbr.padStart(4))}  ${bold(m.away.team.abbr.padStart(4))}\n`,
+    )
     for (const s of d.stats) {
       const total = s.home + s.away
       const bar = 20
       const h = total ? Math.round((s.home / total) * bar) : bar / 2
-      process.stdout.write(`  ${s.label.padEnd(22)} ${green("█".repeat(h))}${cyan((color ? "█" : "░").repeat(bar - h))}  ${s.homeText.padStart(10)}  ${s.awayText.padStart(4)}\n`)
+      process.stdout.write(
+        `  ${s.label.padEnd(22)} ${green("█".repeat(h))}${cyan((color ? "█" : "░").repeat(bar - h))}  ${s.homeText.padStart(10)}  ${s.awayText.padStart(4)}\n`,
+      )
     }
     process.stdout.write("\n")
   }
@@ -172,9 +207,22 @@ function printDetail(d: MatchDetail): void {
   }
 }
 
+async function filteredScores(provider: Provider, leagues: string[], date: Date, live: boolean, team: string): Promise<Match[]> {
+  const query = team.toLowerCase()
+  return (await provider.scoreboard(leagues, date))
+    .filter((m) => !live || m.state === "in")
+    .filter((m) => !query || `${m.home.team.name} ${m.away.team.name}`.toLowerCase().includes(query))
+    .sort((a, b) => a.date.getTime() - b.date.getTime())
+}
+
 export async function main(argv: string[]): Promise<void> {
   const major = Number(process.versions.node.split(".")[0])
   if (major < 24) fail(`Node.js 24 or later is needed (this is ${process.versions.node}).`)
+  // A reader that stops early, like `soccer --list | head`, isn't an error.
+  process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code === "EPIPE") process.exit(0)
+    throw error
+  })
 
   let parsed
   try {
@@ -191,8 +239,16 @@ export async function main(argv: string[]): Promise<void> {
         standings: { type: "boolean", short: "s" },
         list: { type: "boolean" },
         json: { type: "boolean" },
+        export: { type: "string", short: "e" },
+        out: { type: "string", short: "o" },
         refresh: { type: "string", short: "r" },
-        images: { type: "boolean", default: true },
+        images: { type: "string" },
+        // Declared so --no-images parses: allowNegative alone only covers boolean options.
+        "no-images": { type: "boolean" },
+        colors: { type: "string" },
+        "high-contrast": { type: "boolean" },
+        emoji: { type: "boolean", default: true },
+        fav: { type: "string", multiple: true },
         animations: { type: "boolean", default: true },
         mouse: { type: "boolean", default: true },
         bell: { type: "boolean" },
@@ -217,8 +273,45 @@ export async function main(argv: string[]): Promise<void> {
   const tab = (v.tab ?? "overview").toLowerCase()
   if (!TABS.some((t) => t.value === tab)) fail(`unknown tab "${v.tab}". Pick one of: ${TABS.map((t) => t.value).join(", ")}.`)
 
+  const imagesFlag = v.images as string | boolean | undefined
+  const images = (imagesFlag === false || v["no-images"] ? "off" : String(imagesFlag ?? "auto").toLowerCase()) as ImageMode
+  if (!["auto", "kitty", "hd", "blocks", "off"].includes(images))
+    fail(`unknown --images mode "${imagesFlag}". Pick auto, kitty, hd, blocks or off.`)
+  const colors = v.colors?.toLowerCase().replace(/^24-?bit$/, "truecolor") ?? null
+  if (colors && !["truecolor", "256", "16"].includes(colors)) fail(`unknown --colors depth "${v.colors}". Pick truecolor, 256 or 16.`)
+  const exportName = v.export?.toLowerCase()
+  const format = exportName === "excel" || exportName === "xls" ? "xlsx" : exportName
+  if (format && !["xlsx", "csv", "both"].includes(format)) fail(`unknown --export format "${v.export}". Pick xlsx, csv or both.`)
+
   const provider: Provider = v.demo ? demo : espn
   const leagues = parseLeagues(v.league ?? [])
+  const favourites = [
+    ...new Set([
+      ...loadConfig().favourites,
+      ...(v.fav ?? [])
+        .flatMap((f) => f.split(","))
+        .map((f) => f.trim().toLowerCase())
+        .filter(Boolean),
+    ]),
+  ]
+
+  if (format) {
+    let data: Export
+    try {
+      if (v.match) data = detailExport(await provider.detail(leagues[0] ?? "eng.1", v.match))
+      else if (v.standings) data = standingsExport(await provider.standings(leagues[0] ?? "eng.1"), leagues[0] ?? "eng.1")
+      else data = matchesExport(await filteredScores(provider, leagues, date!, Boolean(v.live), v.team ?? ""), date!)
+    } catch (error) {
+      fail(`couldn't reach the scores service: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    try {
+      const paths = await saveExport(data, format as ExportFormat, v.out ?? process.cwd())
+      for (const path of paths) process.stdout.write(`${green("saved")} ${tidyPath(path)}\n`)
+    } catch (error) {
+      fail(`couldn't save: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    return
+  }
 
   if (v.list || v.json) {
     try {
@@ -231,15 +324,14 @@ export async function main(argv: string[]): Promise<void> {
         if (v.json) process.stdout.write(`${JSON.stringify(rows, null, 2)}\n`)
         else {
           process.stdout.write(`\n${bold(leagueOf(leagues[0] ?? "eng.1").name)}\n\n`)
-          for (const r of rows) process.stdout.write(`  ${String(r.rank).padStart(2)}  ${r.team.padEnd(26)} ${String(r.played).padStart(3)} ${r.goalDiff.padStart(4)}  ${bold(String(r.points).padStart(3))}\n`)
+          for (const r of rows)
+            process.stdout.write(
+              `  ${String(r.rank).padStart(2)}  ${r.team.padEnd(26)} ${String(r.played).padStart(3)} ${r.goalDiff.padStart(4)}  ${bold(String(r.points).padStart(3))}\n`,
+            )
           process.stdout.write("\n")
         }
       } else {
-        const query = (v.team ?? "").toLowerCase()
-        const matches = (await provider.scoreboard(leagues, date!))
-          .filter((m) => !v.live || m.state === "in")
-          .filter((m) => !query || `${m.home.team.name} ${m.away.team.name}`.toLowerCase().includes(query))
-          .sort((a, b) => a.date.getTime() - b.date.getTime())
+        const matches = await filteredScores(provider, leagues, date!, Boolean(v.live), v.team ?? "")
         if (v.json) process.stdout.write(`${JSON.stringify(matches, null, 2)}\n`)
         else printScores(matches, leagues, date!)
       }
@@ -262,10 +354,15 @@ export async function main(argv: string[]): Promise<void> {
     matchId: v.match ?? null,
     tab: tab as Tab,
     refresh: v.demo ? Math.min(refresh, 5) : refresh,
-    images: v.images !== false,
+    images,
+    colors: colors as Options["colors"],
+    highContrast: Boolean(v["high-contrast"]),
+    emoji: v.emoji !== false,
+    favourites,
+    out: v.out ?? null,
     animations: v.animations !== false,
     mouse: v.mouse !== false,
-    standings: v.standings ? leagues[0] ?? "eng.1" : null,
+    standings: v.standings ? (leagues[0] ?? "eng.1") : null,
     bell: Boolean(v.bell),
     demo: Boolean(v.demo),
   }
