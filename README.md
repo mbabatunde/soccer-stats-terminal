@@ -29,14 +29,14 @@ The installer picks the right build for your system (Intel or Apple silicon, x64
 
 **Manual:** download the file for your system from the [latest release](https://github.com/mbabatunde/soccer-stats-terminal/releases/latest), make it executable (`chmod +x soccer-*`), and put it on your `PATH`. `SHA256SUMS` lists each file's checksum.
 
-| System | File |
-| --- | --- |
-| macOS, Apple silicon | `soccer-darwin-arm64` |
-| macOS, Intel | `soccer-darwin-x64` |
-| Linux x64 | `soccer-linux-x64` |
-| Linux ARM64 (Raspberry Pi 4/5, Graviton) | `soccer-linux-arm64` |
-| Alpine / musl, x64 or ARM64 | `soccer-linux-x64-musl`, `soccer-linux-arm64-musl` |
-| Windows x64 (and ARM through emulation) | `soccer-windows-x64.exe` |
+| System                                   | File                                               |
+| ---------------------------------------- | -------------------------------------------------- |
+| macOS, Apple silicon                     | `soccer-darwin-arm64`                              |
+| macOS, Intel                             | `soccer-darwin-x64`                                |
+| Linux x64                                | `soccer-linux-x64`                                 |
+| Linux ARM64 (Raspberry Pi 4/5, Graviton) | `soccer-linux-arm64`                               |
+| Alpine / musl, x64 or ARM64              | `soccer-linux-x64-musl`, `soccer-linux-arm64-musl` |
+| Windows x64 (and ARM through emulation)  | `soccer-windows-x64.exe`                           |
 
 **From source** (macOS and Linux, needs Node.js 24 or later):
 
@@ -64,42 +64,74 @@ soccer -l laliga -s                  # the LaLiga table
 soccer --list --live                 # live scores as plain text
 soccer -m 401879213 --list           # a match report as plain text
 soccer --json -l epl | jq '.[0]'     # data for scripts
+soccer -m 401879213 --export xlsx    # a match as an Excel workbook, a sheet per table
+soccer -l epl -s -e csv -o epl.csv   # the Premier League table as CSV
+soccer -d yesterday -e both          # yesterday's results as Excel and CSV
+soccer --fav arsenal,barcelona       # follow teams (press f to see only them)
 ```
 
 ### Flags
 
-| Flag | What it does |
-| --- | --- |
-| `-l, --league <names>` | Competitions, comma-separated: `epl`, `laliga`, `bundesliga`, `seriea`, `ligue1`, `ucl`, `uel`, `uecl`, `eredivisie`, `primeira`, `championship`, `spfl`… or `all`. `--leagues` lists them. |
-| `-d, --date <when>` | `today`, `yesterday`, `tomorrow`, `2026-12-06`, or `+3` / `-1` days |
-| `--live` | Only matches being played now |
-| `-t, --team <name>` | Only matches with a matching team |
-| `-m, --match <id>` | Open a match centre directly (`--list` shows the ids) |
-| `--tab <name>` | Match centre tab: `overview`, `stats`, `timeline`, `lineups`, `shots`, `commentary`, `table` |
-| `-s, --standings` | Open the league table of the first `--league` |
-| `--list` / `--json` | Print plain text or JSON and exit |
-| `-r, --refresh <sec>` | Seconds between live updates (default 15, minimum 5) |
-| `--no-images` / `--no-animations` / `--no-mouse` | Turn off crests, motion, or mouse capture |
-| `--bell` | Ring the terminal bell on goals and red cards |
-| `--demo` | Simulated data, for when nothing is on |
+| Flag                             | What it does                                                                                                                                                                                |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-l, --league <names>`           | Competitions, comma-separated: `epl`, `laliga`, `bundesliga`, `seriea`, `ligue1`, `ucl`, `uel`, `uecl`, `eredivisie`, `primeira`, `championship`, `spfl`… or `all`. `--leagues` lists them. |
+| `-d, --date <when>`              | `today`, `yesterday`, `tomorrow`, `2026-12-06`, or `+3` / `-1` days                                                                                                                         |
+| `--live`                         | Only matches being played now                                                                                                                                                               |
+| `-t, --team <name>`              | Only matches with a matching team                                                                                                                                                           |
+| `-m, --match <id>`               | Open a match centre directly (`--list` shows the ids)                                                                                                                                       |
+| `--tab <name>`                   | Match centre tab: `overview`, `stats`, `timeline`, `lineups`, `shots`, `commentary`, `table`                                                                                                |
+| `-s, --standings`                | Open the league table of the first `--league`                                                                                                                                               |
+| `--list` / `--json`              | Print plain text or JSON and exit                                                                                                                                                           |
+| `-e, --export <fmt>`             | Save as a spreadsheet and exit: `xlsx` (or `excel`), `csv`, or `both`. Works with `--match`, `--standings`, and the scoreboard filters.                                                     |
+| `-o, --out <path>`               | Folder, or `.xlsx` / `.csv` file name, to save into (default: the current folder; in the app, `~/Downloads`)                                                                                |
+| `--fav <teams>`                  | Teams to follow, comma-separated. They're added to the ones you followed in the app.                                                                                                        |
+| `-r, --refresh <sec>`            | Seconds between live updates (default 15, minimum 5)                                                                                                                                        |
+| `--images <mode>`                | Crests: `auto`, `kitty` (true pictures), `hd` (smooth quarter-block art), `blocks`, or `off`. `--no-images` is the same as `off`.                                                           |
+| `--colors <depth>`               | Force `truecolor`, `256` or `16` colors when your terminal is detected wrongly                                                                                                              |
+| `--high-contrast`                | Black background, pure white text, brighter colors                                                                                                                                          |
+| `--no-emoji`                     | Plain symbols for flags, cards and the ball, for fonts that draw emoji badly or too wide                                                                                                    |
+| `--no-animations` / `--no-mouse` | Keep everything still, or leave the mouse to the terminal                                                                                                                                   |
+| `--bell`                         | Ring the terminal bell on goals and red cards                                                                                                                                               |
+| `--demo`                         | Simulated data, for when nothing is on                                                                                                                                                      |
 
 ### Keys
 
-| Where | Keys |
-| --- | --- |
-| Scores | `↑` `↓` / `j` `k` move · `⏎` open · `←` `→` / `[` `]` change day · `t` today · `Tab` switch between competitions and matches · `/` search · `l` live only · `s` standings |
-| Match centre | `←` `→` or `1`–`7` switch tab · `↑` `↓` `PgUp` `PgDn` scroll · `o` open in browser · `s` standings · `Esc` back |
-| Standings | `↑` `↓` move · `←` `→` change competition · `Esc` back |
-| Anywhere | `r` refresh · `?` help · `q` / `Ctrl+C` quit |
+| Where        | Keys                                                                                                                                                                                                                    |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anywhere     | `:` or `Ctrl+K` go to anything (type a team, match, competition, "table", "yesterday") · `h` today's scores · `n` next live match · `e` save as Excel / CSV · `r` refresh · `?` help · `q` / `Ctrl+C` quit              |
+| Scores       | `↑` `↓` / `j` `k` move · `⏎` open · `←` `→` / `[` `]` change day · `0` all competitions · `1`–`9` one competition · `f` my teams · `l` live only · `/` search · `s` standings · `Tab` switch panel · `Esc` clear filter |
+| Match centre | `←` `→` or `1`–`7` switch tab · `[` `]` previous / next match · `f` / `F` follow home / away team · `↑` `↓` `PgUp` `PgDn` scroll · `o` open in browser · `s` standings · `Esc` back                                     |
+| Standings    | `↑` `↓` move · `←` `→` or `1`–`9` change competition · `Esc` back                                                                                                                                                       |
 
 You can also click matches and competitions, and scroll with the wheel. To select text while the mouse is on, hold Shift.
+
+Teams you follow are saved in `~/.config/soccer-stats-terminal/config.json` (`%APPDATA%` on Windows) and marked ★ in the lists.
+
+## Save game data
+
+Press `e` anywhere and choose Excel (`x`), CSV (`c`) or both (`b`). The app saves what you're looking at to `~/Downloads`:
+
+- **Scores:** one row per match, with the date, kick-off, competition, status, teams, goals, scorers, red cards, venue and attendance.
+- **Match centre:** a workbook with a sheet each for the summary, stats, events, lineups (with each player's goals, cards, shots and saves), shots, commentary and the league table. As CSV, that's a folder with one file per table.
+- **Standings:** the league table.
+
+Workbooks have a bold, frozen header row, filters, sized columns, and numbers stored as numbers, so they sort and chart straight away. CSV files are UTF-8 with a header row, so accented names open correctly in Excel, Numbers and Google Sheets. From a script, use `--export` and `--out`.
+
+## Fonts and legibility
+
+A terminal app can't choose its font: your terminal draws every character. The app does what it can on its side. It fills the whole screen with its own background (so it reads the same on light themes), uses high-contrast text, and draws scores in large block digits. For the clearest result:
+
+- Use a modern coding font at 13–15 pt: **JetBrains Mono**, **Cascadia Code** (Windows Terminal's default), **Fira Code**, **SF Mono** or **Menlo** (macOS), or any **Nerd Font**. These have full box-drawing and block characters, which the crests and charts use.
+- If emoji flags or cards look broken or misaligned, run with `--no-emoji`.
+- If text is still hard to read, run with `--high-contrast`.
+- Ghostty, kitty, WezTerm, iTerm2 and Windows Terminal all support true color, which the colors and crests look best in.
 
 ## What's live
 
 - The scoreboard refreshes every 15 seconds while a match is live or about to start, and less often on quiet days. The header counts down to the next update.
 - An open match centre refreshes its stats, events and commentary on the same interval. New commentary is marked **NEW**.
 - Goals, red cards, kick-offs and full-times slide in as alerts. The scoring match's row flashes, and the stat bars spring to their new values.
-- Club crests are drawn as real images in kitty and Ghostty, and as half-block characters elsewhere.
+- Club crests are drawn as real images in kitty and Ghostty. In other terminals they're drawn with quarter-block characters, which give twice the detail of half blocks, with smoothed edges. Use `--images kitty` to force pictures in a terminal that supports the kitty protocol but isn't detected, such as WezTerm.
 
 Scores come from ESPN's public soccer API. It needs no key, but it's unofficial and can change. Lineups usually appear about an hour before kick-off, and shot maps need play-by-play coverage, which not every competition has.
 
