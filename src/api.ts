@@ -274,29 +274,31 @@ function shotsFrom(commentary: Json[], home: Team, away: Team): Shot[] {
 }
 
 function timelineFrom(keyEvents: Json[], home: Team, away: Team): MatchEvent[] {
-  return keyEvents
-    .map((k: Json): MatchEvent => {
-      const people: Json[] = k.participants ?? []
-      return {
-        id: String(k.id),
-        kind: kindOf(k.type?.type ?? "", k.text ?? "", k),
-        minute: k.clock?.displayValue ?? "",
-        clock: num(k.clock?.value),
-        period: num(k.period?.number),
-        side: sideOf(k.team?.id, home, away),
-        player: people[0]?.athlete?.displayName ?? "",
-        secondary: people[1]?.athlete?.displayName ?? "",
-        text: k.text ?? k.type?.text ?? "",
-      }
-    })
-    // Delays, drinks breaks and the like aren't worth a line.
-    .filter((e) => e.kind !== "other")
+  return (
+    keyEvents
+      .map((k: Json): MatchEvent => {
+        const people: Json[] = k.participants ?? []
+        return {
+          id: String(k.id),
+          kind: kindOf(k.type?.type ?? "", k.text ?? "", k),
+          minute: k.clock?.displayValue ?? "",
+          clock: num(k.clock?.value),
+          period: num(k.period?.number),
+          side: sideOf(k.team?.id, home, away),
+          player: people[0]?.athlete?.displayName ?? "",
+          secondary: people[1]?.athlete?.displayName ?? "",
+          text: k.text ?? k.type?.text ?? "",
+        }
+      })
+      // Delays, drinks breaks and the like aren't worth a line.
+      .filter((e) => e.kind !== "other")
+  )
 }
 
 function standingFrom(entry: Json): StandingRow {
   const stat = (name: string) => (entry.stats ?? []).find((s: Json) => s.name === name)
   const value = (name: string) => num(stat(name)?.value)
-  const teamName = typeof entry.team === "string" ? entry.team : entry.team?.displayName ?? ""
+  const teamName = typeof entry.team === "string" ? entry.team : (entry.team?.displayName ?? "")
   return {
     rank: value("rank"),
     teamId: String(entry.id ?? entry.team?.id ?? ""),
