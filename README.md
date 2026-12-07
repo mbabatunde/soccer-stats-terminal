@@ -4,6 +4,37 @@ Live European football in your terminal: scores that update as you watch, and a 
 
 [![CI](https://github.com/mbabatunde/soccer-stats-terminal/actions/workflows/ci.yml/badge.svg)](https://github.com/mbabatunde/soccer-stats-terminal/actions/workflows/ci.yml)
 
+<p align="center">
+  <img src="docs/demo.svg" alt="The app running its demo: a goal comes in on the scoreboard, the match centre's stats spring into place, the minimal view, then the highlight replay of the goal">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/scores.svg" alt="Today's scores: competitions on the left, matches by league in the middle, the highlighted match with its crest and events on the right"></td>
+    <td width="50%"><img src="docs/screenshots/match.svg" alt="The match centre: crests, the score in block digits, scorers, form, key stats as bars, key moments and match info"></td>
+  </tr>
+  <tr>
+    <td align="center">Today's scores</td>
+    <td align="center">Match centre</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/lineups.svg" alt="Both teams' lineups placed on a pitch in their formations, with goals and cards beside the players"></td>
+    <td><img src="docs/screenshots/replay.svg" alt="The highlight replay: a goal shown on the pitch, the score updated, and a timeline of the match's moments below"></td>
+  </tr>
+  <tr>
+    <td align="center">Lineups</td>
+    <td align="center">Highlight replay (<code>p</code>)</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/minimal.svg" alt="The minimal view: one line per match, grouped by competition, with the highlighted match's scorers underneath"></td>
+    <td><img src="docs/screenshots/minimal-match.svg" alt="A match in the minimal view: the score, a progress bar, scorers, and bars for possession, shots and shots on target"></td>
+  </tr>
+  <tr>
+    <td align="center">Minimal view (<code>--minimal</code>)</td>
+    <td align="center">A match in the minimal view</td>
+  </tr>
+</table>
+
 ## Install
 
 One file, nothing else to install.
@@ -170,6 +201,10 @@ npm run typecheck
 npm run build             # an executable for this machine, in dist/ (needs Bun)
 npm run build:all         # every platform
 ```
+
+### Screenshots
+
+`npm run screenshots` redraws the pictures above from the app itself: it runs the demo headless, records the screens, and writes each one as an SVG in `docs/` (`docs/demo.svg` is the animated one). It needs the network for the crests. Run it after a change to how the app looks.
 
 ### Releasing
 
