@@ -250,6 +250,11 @@ const SHOT_TYPES: Record<string, Shot["outcome"]> = {
   "shot-hit-woodwork": "off",
 }
 
+/** A number the feed may leave out: null when it does. */
+function maybeNum(value: unknown): number | null {
+  return value === undefined || value === null || value === "" ? null : num(value)
+}
+
 function shotsFrom(commentary: Json[], home: Team, away: Team): Shot[] {
   const shots: Shot[] = []
   for (const entry of commentary) {
@@ -268,6 +273,10 @@ function shotsFrom(commentary: Json[], home: Team, away: Team): Shot[] {
       outcome,
       player: play.participants?.[0]?.athlete?.displayName ?? "",
       minute: play.clock?.displayValue ?? "",
+      clock: num(play.clock?.value ?? entry.time?.value),
+      text: entry.text ?? "",
+      toX: maybeNum(play.fieldPosition2X),
+      toY: maybeNum(play.fieldPosition2Y ?? play.goalPositionY),
     })
   }
   return shots
@@ -369,6 +378,9 @@ export function detailFrom(summary: Json, league: string): MatchDetail {
     standings: standingsFrom(summary.standings),
     form: { home: formFrom(lastFive, match.home.team.id), away: formFrom(lastFive, match.away.team.id) },
     referee: (info.officials ?? []).find((o: Json) => /referee/i.test(o.position?.name ?? o.order ?? ""))?.displayName ?? "",
+    videos: (summary.videos ?? [])
+      .map((v: Json) => ({ title: v.headline ?? "", url: v.links?.web?.href ?? "", duration: num(v.duration) }))
+      .filter((v: { title: string; url: string }) => v.title && /^https:\/\//.test(v.url)),
   }
 }
 

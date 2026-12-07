@@ -60,7 +60,24 @@ const MISSES: Shot[] = [
   [75, "away", 90, 50, "off"],
   [82, "home", 94, 52, "on"],
   [88, "away", 76, 42, "off"],
-].map(([minute, side, x, y, outcome]) => ({ minute: `${minute}'`, side, x, y, outcome, player: "" }) as Shot)
+].map((row, i): Shot => {
+  const [minute, side, x, y, outcome] = row as [number, "home" | "away", number, number, Shot["outcome"]]
+  const names = side === "home" ? ["B. Saka", "M. Ødegaard", "K. Havertz", "D. Rice"] : ["E. Haaland", "P. Foden", "K. De Bruyne"]
+  const player = names[i % names.length]!
+  const team = side === "home" ? "Arsenal" : "Manchester City"
+  const where =
+    y < 42 ? "the left side of the box" : y > 58 ? "the right side of the box" : x < 80 ? "outside the box" : "the centre of the box"
+  const text =
+    outcome === "on"
+      ? `Attempt saved. ${player} (${team}) shot from ${where} is saved in the centre of the goal.`
+      : outcome === "blocked"
+        ? `Attempt blocked. ${player} (${team}) shot from ${where} is blocked.`
+        : `Attempt missed. ${player} (${team}) shot from ${where} misses to the ${y < 50 ? "left" : "right"}.`
+  // Saves stop on the line, misses go past a post, blocks stop a few yards out.
+  const [toX, toY] =
+    outcome === "on" ? [99, 48 + (i % 3) * 2] : outcome === "blocked" ? [Math.min(97, x + 5), y + (50 - y) * 0.2] : [100, y < 50 ? 41 : 59]
+  return { minute: `${minute}'`, side, x, y, outcome, player, clock: minute * 60, text, toX, toY }
+})
 
 /** Demo time: the live match starts at 8' and runs a minute every two seconds. */
 let startedAt = Date.now()
@@ -257,6 +274,10 @@ function detail(match: Match): MatchDetail {
           outcome: "goal",
           player: s.player,
           minute: `${s.minute}'`,
+          clock: s.minute * 60,
+          text: `Goal! ${s.player} (${s.side === "home" ? match.home.team.name : match.away.team.name}) finishes from inside the box${s.secondary ? `, assisted by ${s.secondary}` : ""}.`,
+          toX: 100,
+          toY: 46 + (s.minute % 9),
         })),
       ]
     : []
@@ -386,6 +407,7 @@ function detail(match: Match): MatchDetail {
     standings: match.league === "eng.1" ? table : [],
     form: { home: [], away: [] },
     referee: live ? "Demo Referee" : "",
+    videos: [],
   }
 }
 

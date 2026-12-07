@@ -98,6 +98,21 @@ export interface Shot {
   outcome: "goal" | "on" | "off" | "blocked"
   player: string
   minute: string
+  /** Seconds into the match, for ordering a replay. */
+  clock: number
+  /** The commentary line that describes it. */
+  text: string
+  /** Where the ball ended up, in the same coordinates as x and y, when the feed says. */
+  toX: number | null
+  toY: number | null
+}
+
+/** A video clip about the match, played in the browser. */
+export interface Video {
+  title: string
+  url: string
+  /** Seconds. */
+  duration: number
 }
 
 export interface Comment {
@@ -143,4 +158,5 @@ export interface MatchDetail {
   standings: StandingRow[]
   form: { home: FormGame[]; away: FormGame[] }
   referee: string
+  videos: Video[]
 }
