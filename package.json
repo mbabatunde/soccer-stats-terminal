@@ -36,7 +36,8 @@
     "test": "bin/test",
     "build": "bun scripts/build.ts",
     "build:all": "bun scripts/build.ts all",
-    "release": "bin/release"
+    "release": "bin/release",
+    "screenshots": "bin/screenshots"
   },
   "dependencies": {
     "pngjs": "^7.0.0",

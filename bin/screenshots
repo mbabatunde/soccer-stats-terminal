@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Runs scripts/screenshots.ts with a Node.js 24+ (see bin/soccer for how it's found).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+for candidate in "${SOCCER_NODE:-}" "$(command -v node || true)" /opt/homebrew/opt/node@26/bin/node /opt/homebrew/opt/node@24/bin/node /opt/homebrew/bin/node /usr/local/bin/node; do
+  if [ -n "$candidate" ] && [ -x "$candidate" ] && [ "$("$candidate" -p 'process.versions.node.split(".")[0]')" -ge 24 ]; then
+    cd "$ROOT" && exec "$candidate" --disable-warning=ExperimentalWarning scripts/screenshots.ts "$@"
+  fi
+done
+echo "Screenshots need Node.js 24 or later." >&2
+exit 1

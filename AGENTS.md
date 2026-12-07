@@ -37,6 +37,7 @@ src/ui.ts           palette (setLook: high contrast, emoji or plain glyphs), sol
 src/views/          chrome (header, footer, toasts, help), scores, match (7 tabs), standings, palette (Ctrl+K / :),
                     minimal (--minimal / m: scores, match, header), replay (p), score (rolling block digits)
 scripts/build.ts    Bun compile for each target (bakes in SOCCER_TARGET for updates); install.sh / install.ps1 fetch its outputs
+scripts/screenshots.ts  draws the README's SVG screenshots and animated demo from the headless app (npm run screenshots)
 scripts/release.ts  cuts a release: CHANGELOG section, version bump, commit, annotated tag, push (bin/release runs it on Node 24+)
 test/               app.test.ts (headless UI and parsing tests), snapshot.ts (prints screens)
 ```
