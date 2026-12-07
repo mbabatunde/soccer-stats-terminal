@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-06
+
 A minimal view, highlight replays in the terminal, and updates with one command. Thanks to [@mbabatunde](https://github.com/mbabatunde) for the ideas and direction.
 
 ### Added
@@ -70,6 +72,7 @@ The first release, by [@mbabatunde](https://github.com/mbabatunde).
 - `--list` and `--json` output for scripts, plus `--demo` with a simulated live match.
 - Standalone executables for macOS, Linux (glibc and musl) and Windows, with install scripts.
 
-[Unreleased]: https://github.com/mbabatunde/soccer-stats-terminal/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/mbabatunde/soccer-stats-terminal/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/mbabatunde/soccer-stats-terminal/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/mbabatunde/soccer-stats-terminal/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/mbabatunde/soccer-stats-terminal/releases/tag/v1.0.0
