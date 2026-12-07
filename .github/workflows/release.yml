@@ -1,6 +1,7 @@
 name: Release
 
-# Push a tag like v1.2.0 to build every platform's executable and publish a GitHub release.
+# `npm run release` pushes a tag like v1.2.0; this builds every platform's executable and publishes
+# a GitHub release whose notes are that version's CHANGELOG.md section.
 on:
   push:
     tags: ["v*"]
@@ -33,6 +34,12 @@ jobs:
           cache: npm
       - uses: oven-sh/setup-bun@v2
       - run: npm ci
+      - name: Tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME but package.json says $version"; exit 1; }
       - name: Build
         shell: bash
         run: bun scripts/build.ts ${{ matrix.targets }}
@@ -41,6 +48,10 @@ jobs:
         run: |
           ${{ matrix.smoke }} --version
           ${{ matrix.smoke }} --demo --list
+          # `soccer update` needs the build to know its own target; a source run says "from source".
+          out="$(${{ matrix.smoke }} update --check 2>&1 || true)"
+          echo "$out"
+          if grep -q "from source" <<<"$out"; then echo "::error::the executable doesn't know its build target"; exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: soccer-${{ matrix.os }}
@@ -51,6 +62,16 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+      - name: Notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          awk -v head="## [${TAG#v}]" 'index($0, head) == 1 { on = 1; next } on && (/^## \[/ || /^\[[^]]+\]: /) { exit } on' CHANGELOG.md > notes.md
+          cat notes.md
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -62,8 +83,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          # Fall back to GitHub's generated notes when the CHANGELOG has no section for this tag.
+          if [ -s notes.md ]; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+            if [ -s notes.md ]; then gh release edit "$TAG" --notes-file notes.md --repo "$GITHUB_REPOSITORY"; fi
           else
-            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "$TAG" "${notes[@]}"
           fi
