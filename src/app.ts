@@ -23,6 +23,7 @@ import {
 } from "./state.ts"
 import type { Match } from "./types.ts"
 import { S, fit, palette, setLook, solidify, theme } from "./ui.ts"
+import { availableUpdate } from "./update.ts"
 import { drawFooter, drawHeader, drawHelp, drawToasts } from "./views/chrome.ts"
 import { drawMatch, openTab, resetBars, scrollApi } from "./views/match.ts"
 import { type Entry, drawPalette, entries, filterEntries } from "./views/palette.ts"
@@ -461,6 +462,8 @@ export async function startApp(options: Options): Promise<number> {
   const colors = options.colors ?? (options.images === "kitty" ? "truecolor" : undefined)
   const running = runApp({ view, keys, theme, mouse: options.mouse, ...(colors ? { colors } : {}) })
   attach(options, running)
+  if (!options.demo)
+    void availableUpdate().then((version) => version && toast("info", `soccer ${version} is out`, "Quit and run: soccer update", "#22c55e"))
 
   // A slow clock for countdowns, and a quicker one while something live pulses.
   let tick = 0

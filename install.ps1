@@ -34,3 +34,4 @@ if (-not ($userPath -split ";" | Where-Object { $_ -eq $dir })) {
 $installed = & $target --version
 Write-Host "Installed soccer $installed to $target"
 Write-Host "Run: soccer   (Windows Terminal recommended for colors and emoji)"
+Write-Host "Update later with: soccer update"

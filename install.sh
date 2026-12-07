@@ -69,7 +69,7 @@ if [ "$os" = "darwin" ]; then xattr -d com.apple.quarantine "$dir/soccer" 2>/dev
 
 say "Installed $("$dir/soccer" --version 2>/dev/null || echo soccer) to $dir/soccer"
 case ":$PATH:" in
-  *":$dir:"*) say "Run: soccer" ;;
+  *":$dir:"*) say "Run: soccer   (update later with: soccer update)" ;;
   *)
     say ""
     say "$dir isn't on your PATH yet. Add this to your shell profile (~/.zshrc, ~/.bashrc…):"

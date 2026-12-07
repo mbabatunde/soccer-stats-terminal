@@ -1,4 +1,5 @@
 // The command line: flags, help, and plain-text or JSON output for scripts.
+import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import pkg from "../package.json" with { type: "json" }
 import { type Provider, espn } from "./api.ts"
@@ -9,6 +10,7 @@ import { DEFAULT_LEAGUES, LEAGUES, leagueOf, resolveLeague } from "./leagues.ts"
 import type { ImageMode } from "./logos.ts"
 import { type Options, TABS, type Tab } from "./state.ts"
 import type { Match, MatchDetail } from "./types.ts"
+import { BUILD_TARGET, REPO, installRelease, isNewer, latestRelease, removeLeftovers } from "./update.ts"
 
 const VERSION: string = pkg.version
 
@@ -26,6 +28,7 @@ ${bold("⚽ soccer")} ${dim(`v${VERSION}`)}: live European football in your term
 
 ${bold("USAGE")}
   soccer [options]
+  soccer update [--check]  Update to the latest release ${dim("(--check only says whether there is one)")}
 
 ${bold("WHAT TO SHOW")}
   -l, --league <names>   Competitions, comma-separated or repeated: epl, laliga, bundesliga,
@@ -215,6 +218,39 @@ async function filteredScores(provider: Provider, leagues: string[], date: Date,
     .sort((a, b) => a.date.getTime() - b.date.getTime())
 }
 
+async function update(checkOnly: boolean): Promise<void> {
+  const out = (line = "") => process.stdout.write(`${line}\n`)
+  if (!BUILD_TARGET) {
+    const root = fileURLToPath(new URL("..", import.meta.url))
+    out(`This copy of soccer runs from source, in ${root}. To update it:`)
+    out(`  ${cyan(`cd "${root}" && git pull && npm install`)}`)
+    out(dim(`Or install the standalone executable, which updates itself: https://github.com/${REPO}#install`))
+    return
+  }
+  let release
+  try {
+    release = await latestRelease()
+  } catch (error) {
+    fail(`couldn't check for updates: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (!isNewer(release.version, VERSION)) return void out(`soccer ${VERSION} is the latest version.`)
+  if (checkOnly)
+    return void out(`soccer ${bold(release.version)} is out (you have ${VERSION}). Run ${cyan("soccer update")} to install it.`)
+
+  out(`Updating soccer ${VERSION} → ${bold(release.version)}…`)
+  try {
+    await installRelease(release, BUILD_TARGET, process.execPath)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === "EACCES" || code === "EPERM")
+      fail(`no permission to replace ${process.execPath}. Run it as an administrator, e.g. ${cyan("sudo soccer update")}.`)
+    fail(`update failed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  out(`${green("updated")} to ${release.version}`)
+  if (release.notes) out(`\n${bold("What's new")}\n\n${release.notes.split("\n").slice(0, 40).join("\n")}`)
+  if (release.url) out(`\n${dim(release.url)}`)
+}
+
 export async function main(argv: string[]): Promise<void> {
   const major = Number(process.versions.node.split(".")[0])
   if (major < 24) fail(`Node.js 24 or later is needed (this is ${process.versions.node}).`)
@@ -256,14 +292,21 @@ export async function main(argv: string[]): Promise<void> {
         leagues: { type: "boolean" },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
+        check: { type: "boolean" },
       },
+      allowPositionals: true,
     })
   } catch (error) {
     fail(error instanceof Error ? error.message.replace(/\. To specify.*$/s, "") : String(error))
   }
   const v = parsed.values
+  removeLeftovers()
   if (v.help) return void process.stdout.write(HELP)
   if (v.version) return void process.stdout.write(`${VERSION}\n`)
+  const [command, ...extra] = parsed.positionals
+  if (command === "update" && !extra.length) return update(Boolean(v.check))
+  if (command !== undefined) fail(`unknown command "${parsed.positionals.join(" ")}". The only command is update.`)
+  if (v.check) fail("--check goes with the update command: soccer update --check")
   if (v.leagues) return listLeagues()
 
   const date = v.date ? parseDate(v.date) : parseDate("today")

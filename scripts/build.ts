@@ -26,7 +26,9 @@ for (const name of names) {
   if (!target) throw new Error(`unknown target "${name}"; pick from ${Object.keys(TARGETS).join(", ")}`)
   const out = `dist/soccer-${name}${name.startsWith("windows") ? ".exe" : ""}`
   console.log(`building ${out} (${target}, v${version})`)
-  await $`bun build src/main.ts --compile --minify --target=${target} --outfile ${out}`.quiet()
+  // The target is baked in so `soccer update` knows which release asset replaces it.
+  const define = `SOCCER_TARGET=${JSON.stringify(name)}`
+  await $`bun build src/main.ts --compile --minify --target=${target} --define ${define} --outfile ${out}`.quiet()
   // Apple silicon refuses to run unsigned code: sign it ad hoc when we can.
   if (name.startsWith("darwin") && process.platform === "darwin") await $`codesign --force --sign - ${out}`.quiet()
   sums.push(`${createHash("sha256").update(readFileSync(out)).digest("hex")}  ${out.slice("dist/".length)}`)
