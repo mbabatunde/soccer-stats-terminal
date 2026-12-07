@@ -4,13 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+A minimal view, highlight replays in the terminal, and updates with one command. Thanks to [@mbabatunde](https://github.com/mbabatunde) for the ideas and direction.
+
 ### Added
 
 - **Minimal view:** `--minimal`, or `m` at any time. One line a match, a match screen that's mostly the score with three stat bars, and a compact table. Lines fade in, the digits roll over when a goal goes in, and the progress bar slides along.
 - **Highlight replay:** `p` in a match (or on a highlighted match in the list) plays its key moments on a pitch. Shots fly from where they were struck to where they ended, goals flash the net and update the score, cards come up in the middle, and a timeline marks every moment. `g` switches between highlights, goals only and everything, and `-` `+` change the speed.
 - `v` opens the match's ESPN video in your browser, when there is one.
 - The full match centre's score now rolls over when it changes, too.
-
 - `soccer update` installs the latest release in place, after checking its checksum, and shows what's new. `soccer update --check` only says whether there's one.
 - The app mentions a newer release when it starts, at most once a day. `SOCCER_NO_UPDATE_CHECK=1` turns that off.
 - `npm run release` for maintainers: it runs the checks, writes the CHANGELOG section, bumps the version, and commits, tags and pushes in one step. GitHub releases now use the CHANGELOG section as their notes.
