@@ -11,6 +11,7 @@ import { parseDate, parseLeagues } from "../src/cli.ts"
 import { demo, resetDemo } from "../src/demo.ts"
 import { toCsv } from "../src/export.ts"
 import { DEFAULT_LEAGUES, resolveLeague } from "../src/leagues.ts"
+import { replay } from "../src/replay.ts"
 import { refreshScores, state } from "../src/state.ts"
 import { theme } from "../src/ui.ts"
 
@@ -61,6 +62,7 @@ before(() => {
       standings: null,
       bell: false,
       demo: true,
+      minimal: false,
     },
     { redraw: () => t.frame.redraw(), stop: () => {} },
   )
@@ -223,6 +225,50 @@ test("a match exports as a workbook with a sheet for each table", async () => {
   await until(t, "COMPETITIONS")
 })
 
+test("m switches to the minimal view, which still opens matches, and back", async () => {
+  state.toasts = []
+  t.press("m")
+  assert.equal(state.minimal, true)
+  let shown = await until(t, "Premier League")
+  assert.doesNotMatch(shown, /COMPETITIONS/)
+  assert.match(shown, /Arsenal\s+\d+  \d+\s+Manchester City/)
+  assert.equal(t.focused(), "matches/content")
+  state.selected = "demo-live"
+  t.press("enter")
+  shown = await until(t, "possession")
+  assert.doesNotMatch(shown, /1 Overview/)
+  // No tabs here: the arrows move to the next match instead.
+  t.press("right")
+  assert.equal(state.detailId, "demo-soon")
+  t.press("escape")
+  await until(t, "Premier League")
+  t.press("m")
+  await until(t, "COMPETITIONS")
+  assert.equal(state.minimal, false)
+})
+
+test("p replays a match's goals, and the arrows step through them", async () => {
+  state.toasts = []
+  state.selected = "demo-ft"
+  t.press("p")
+  let shown = await until(t, "REPLAY")
+  assert.equal(state.detailId, "demo-ft")
+  assert.match(shown, /Real Madrid\s+1 – 0\s+Barcelona/)
+  assert.match(shown, /G O A L/)
+  assert.match(shown, /1 \/ 4/)
+  t.press("right")
+  shown = await until(t, "2 / 4")
+  assert.match(shown, /1 – 1/)
+  t.press("end")
+  shown = await until(t, "4 / 4")
+  assert.match(shown, /2 – 2/)
+  t.press("escape")
+  await until(t, "1 Overview")
+  assert.equal(replay.open, false)
+  t.press("escape")
+  await until(t, "COMPETITIONS")
+})
+
 test("CSV cells are quoted, and formulas are defused", () => {
   const csv = toCsv({
     name: "x",
@@ -306,6 +352,28 @@ test("a match summary is read into stats, events and lineups", () => {
       },
       { id: "e2", type: { type: "start-delay", text: "Delay" }, clock: { value: 700, displayValue: "12'" }, team: { id: "20" } },
     ],
+    commentary: [
+      {
+        sequence: 1,
+        text: "Goal! Home FC 1, Away FC 0. A Striker (Home FC) header from the centre of the box.",
+        time: { value: 600, displayValue: "10'" },
+        play: {
+          id: "p1",
+          type: { type: "goal---header" },
+          clock: { value: 600, displayValue: "10'" },
+          team: { displayName: "Home FC" },
+          participants: [{ athlete: { displayName: "A Striker" } }],
+          fieldPositionX: 92.3,
+          fieldPositionY: 46.8,
+          fieldPosition2X: 100,
+          fieldPosition2Y: 48.8,
+        },
+      },
+    ],
+    videos: [
+      { headline: "Home FC 2-1 Away FC: highlights", duration: 126, links: { web: { href: "https://www.espn.com/video/clip/_/id/1" } } },
+      { headline: "No link", links: {} },
+    ],
     rosters: [
       {
         team: { id: "10" },
@@ -332,4 +400,12 @@ test("a match summary is read into stats, events and lineups", () => {
   assert.equal(detail.match.events[0]?.side, "home")
   assert.equal(detail.lineups.home?.players[0]?.goals, 1)
   assert.equal(detail.lineups.away, null)
+  assert.deepEqual(
+    detail.shots.map((s) => [s.outcome, s.clock, s.x, s.y, s.toX, s.toY]),
+    [["goal", 600, 92.3, 46.8, 100, 48.8]],
+  )
+  assert.match(detail.shots[0]!.text, /^Goal! Home FC 1, Away FC 0/)
+  assert.deepEqual(detail.videos, [
+    { title: "Home FC 2-1 Away FC: highlights", url: "https://www.espn.com/video/clip/_/id/1", duration: 126 },
+  ])
 })
