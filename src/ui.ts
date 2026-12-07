@@ -244,6 +244,11 @@ const DIGITS: Record<string, string[]> = {
   " ": ["  ", "  ", "  ", "  ", "  "],
 }
 
+/** One character's five rows of block digits. */
+export function bigGlyph(ch: string): string[] {
+  return DIGITS[ch] ?? DIGITS[" "]!
+}
+
 /** Rows of block digits, five tall: the score in the match header and preview. */
 export function bigText(value: string): string[] {
   const rows = ["", "", "", "", ""]

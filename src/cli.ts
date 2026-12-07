@@ -54,6 +54,7 @@ ${bold("BEHAVIOUR")}
                          (smooth quarter-block art), blocks, or off ${dim("(default auto)")}
       --no-images        Same as --images off
       --colors <depth>   Force the color depth: truecolor, 256 or 16
+      --minimal          A calmer view: one line a match, and the score without the tabs (m switches)
       --high-contrast    Black background, pure white text, brighter colors
       --no-emoji         Plain symbols in place of emoji (for fonts that draw them badly)
       --fav <teams>      Teams to follow, comma-separated (saved ones load too); f in the app
@@ -80,6 +81,7 @@ ${bold("EXAMPLES")}
 
 ${bold("KEYS")}  : or Ctrl+K go to anything · ↑↓ move · ⏎ open · ←→ day / tab · 0-9 competition · f my teams
       n next live · h today · [ ] prev/next match · / search · s table · e export · ? help · q quit
+      m minimal / full view · p replay a match's highlights · v watch its video in the browser
 `
 
 function fail(message: string): never {
@@ -283,6 +285,7 @@ export async function main(argv: string[]): Promise<void> {
         "no-images": { type: "boolean" },
         colors: { type: "string" },
         "high-contrast": { type: "boolean" },
+        minimal: { type: "boolean" },
         emoji: { type: "boolean", default: true },
         fav: { type: "string", multiple: true },
         animations: { type: "boolean", default: true },
@@ -408,6 +411,7 @@ export async function main(argv: string[]): Promise<void> {
     standings: v.standings ? (leagues[0] ?? "eng.1") : null,
     bell: Boolean(v.bell),
     demo: Boolean(v.demo),
+    minimal: Boolean(v.minimal),
   }
   const { startApp } = await import("./app.ts")
   const code = await startApp(options)

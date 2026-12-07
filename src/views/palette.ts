@@ -21,6 +21,8 @@ export interface PaletteActions {
   follow: (team: string) => void
   exportAs: (format: "xlsx" | "csv" | "both") => void
   help: () => void
+  minimal: () => void
+  replay: () => void
 }
 
 export function entries(actions: PaletteActions): Entry[] {
@@ -66,8 +68,11 @@ export function entries(actions: PaletteActions): Entry[] {
     { group: "Export", label: "Save as Excel workbook (.xlsx)", hint: "e x", run: () => actions.exportAs("xlsx") },
     { group: "Export", label: "Save as CSV", hint: "e c", run: () => actions.exportAs("csv") },
     { group: "Export", label: "Save as Excel and CSV", hint: "e b", run: () => actions.exportAs("both") },
+    { group: "View", label: state.minimal ? "Full view" : "Minimal view", hint: "m", run: () => actions.minimal() },
     { group: "Help", label: "Keyboard shortcuts", hint: "?", run: () => actions.help() },
   )
+  if (state.screen === "match" && state.detail)
+    list.push({ group: "View", label: "Replay highlights", hint: "p", run: () => actions.replay() })
   return list
 }
 

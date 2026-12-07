@@ -37,6 +37,7 @@ attach(
     standings: null,
     bell: false,
     demo: useDemo,
+    minimal: process.env.MINIMAL === "1",
   },
   { redraw: () => t.frame.redraw(), stop: () => console.log("[stopped]") },
 )

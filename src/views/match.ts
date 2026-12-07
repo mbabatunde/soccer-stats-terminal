@@ -21,7 +21,6 @@ import type { Match, MatchDetail, MatchEvent, Player, Shot } from "../types.ts"
 import {
   type Row,
   S,
-  bigText,
   drawPitch,
   drawPitchVertical,
   drawRow,
@@ -40,6 +39,7 @@ import {
   statusText,
 } from "../ui.ts"
 import { drawLoading, drawMessage } from "./chrome.ts"
+import { drawScore } from "./score.ts"
 
 type ScrollApi = { scroll: (key: import("tui").Key) => boolean; scrollTo: (offset: number) => boolean }
 
@@ -195,7 +195,6 @@ function drawHero(frame: Frame, rect: Rect, match: Match, tall: boolean): void {
       text(frame, midX, y0 + 3, fit(`kicks off in ${h ? `${h}h ` : ""}${m}m ${s}s`, midW, "center"), { fg: palette.faint, bg })
     }
   } else if (tall) {
-    const digits = bigText(`${match.home.score ?? 0}-${match.away.score ?? 0}`)
     const flash = Date.now() - (state.flashes.get(match.id) ?? 0) < 6000
     const color =
       flash && animate
@@ -204,7 +203,7 @@ function drawHero(frame: Frame, rect: Rect, match: Match, tall: boolean): void {
           ? "#fecaca"
           : palette.text
     if (flash && animate) frame.animate()
-    digits.forEach((line, i) => text(frame, midX + Math.floor((midW - widthOf(line)) / 2), y0 + 2 + i, line, { fg: color, bg }))
+    drawScore(frame, `hero-${match.id}`, midX, y0 + 2, midW, match.home.score ?? 0, match.away.score ?? 0, { fg: color, bg }, animate)
   } else {
     const score = `${match.home.score ?? 0} - ${match.away.score ?? 0}`
     text(frame, midX, y0 + 2, fit(score, midW, "center"), { fg: palette.text, bg, bold: true })
@@ -263,7 +262,7 @@ export function resetBars(): void {
   for (const spring of springs.values()) spring.set(0.5)
 }
 
-function barRow(
+export function barRow(
   frame: Frame,
   key: string,
   home: number,
@@ -829,7 +828,15 @@ function drawShots(frame: Frame, rect: Rect, detail: MatchDetail): void {
 
 // ── Table ───────────────────────────────────────────────────────────────────────────────────
 
-export function standingsTable(frame: Frame, rect: Rect, id: string, rows: MatchDetail["standings"], highlight: string[]): void {
+export function standingsTable(
+  frame: Frame,
+  rect: Rect,
+  id: string,
+  rows: MatchDetail["standings"],
+  highlight: string[],
+  compact = false,
+): void {
+  if (compact) return compactTable(frame, rect, id, rows, highlight)
   const columns = [
     { label: "#", width: 3, align: "right" as const },
     { label: "Team" },
@@ -879,6 +886,29 @@ export function standingsTable(frame: Frame, rect: Rect, id: string, rows: Match
         if (color && /^#[0-9a-f]{6}$/i.test(color)) text(frame, rect.x - 1, rect.y + 1 + i, "▎", { fg: color as `#${string}` })
       }
     },
+  )
+}
+
+/** Rank, team, goal difference and points: the table at a glance. */
+function compactTable(frame: Frame, rect: Rect, id: string, rows: MatchDetail["standings"], highlight: string[]): void {
+  Table.Root(
+    frame,
+    {
+      id,
+      label: "Standings",
+      columns: [
+        { label: "#", width: 3, align: "right" as const },
+        { label: "Team" },
+        { label: "GD", width: 4, align: "right" as const },
+        { label: "Pts", width: 4, align: "right" as const },
+      ],
+      rows: rows.map((r) => ({
+        value: r.teamId || r.team,
+        cells: [String(r.rank), `${highlight.includes(r.teamId) ? "▶ " : "  "}${r.team}`, r.goalDiff, String(r.points)],
+      })),
+      value: highlight[0] ?? "",
+    },
+    (root) => Table.Content(root, rect),
   )
 }
 

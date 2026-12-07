@@ -53,7 +53,7 @@ export function drawScores(frame: Frame, body: Rect): void {
   }
 }
 
-function drawSearch(frame: Frame, rect: Rect): void {
+export function drawSearch(frame: Frame, rect: Rect): void {
   paint(frame, { ...rect, rows: 1 }, { bg: palette.panel })
   text(frame, rect.x + 1, rect.y, "/", { fg: palette.gold, bg: palette.panel, bold: true }, rect)
   Input.Root(
@@ -388,7 +388,7 @@ function drawMatchRow(frame: Frame, rect: Rect, match: Match, selected: boolean,
   }
 }
 
-function lastName(name: string): string {
+export function lastName(name: string): string {
   const parts = name.split(" ")
   return parts.length > 1
     ? parts

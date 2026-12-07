@@ -4,6 +4,7 @@ import { type Frame, type Key, center, drawBox, matchesShortcut, paint, runApp, 
 import { defaultExportDir, tidyPath } from "./export.ts"
 import { leagueOf } from "./leagues.ts"
 import { configureLogos } from "./logos.ts"
+import { changeSpeed, closeReplay, cycleFilter, openReplay, pickVideo, replay, seek, togglePlay } from "./replay.ts"
 import {
   type Options,
   TABS,
@@ -26,8 +27,10 @@ import { S, fit, palette, setLook, solidify, theme } from "./ui.ts"
 import { availableUpdate } from "./update.ts"
 import { drawFooter, drawHeader, drawHelp, drawToasts } from "./views/chrome.ts"
 import { drawMatch, openTab, resetBars, scrollApi } from "./views/match.ts"
+import { drawMinimalHeader, drawMinimalMatch, drawMinimalScores } from "./views/minimal.ts"
 import { type Entry, drawPalette, entries, filterEntries } from "./views/palette.ts"
 import { drawScores, onOpen } from "./views/scores.ts"
+import { drawReplay } from "./views/replay.ts"
 import { drawStandings } from "./views/standings.ts"
 
 const FOOTERS: Record<string, [string, string][]> = {
@@ -40,12 +43,14 @@ const FOOTERS: Record<string, [string, string][]> = {
     ["l", "live"],
     [":", "go to"],
     ["e", "export"],
+    ["m", "minimal"],
     ["?", "help"],
     ["q", "quit"],
   ],
   match: [
     ["←→", "tabs"],
     ["1-7", "jump"],
+    ["p", "replay"],
     ["[ ]", "prev/next"],
     ["f F", "follow"],
     [":", "go to"],
@@ -78,7 +83,39 @@ const FOOTERS: Record<string, [string, string][]> = {
     ["b", "both"],
     ["Esc", "cancel"],
   ],
+  replay: [
+    ["space", "pause"],
+    ["←→", "moment"],
+    ["Esc", "close"],
+    ["g", "goals/all"],
+    ["- +", "speed"],
+    ["v", "video"],
+    ["r", "restart"],
+  ],
+  "scores-minimal": [
+    ["↑↓", "move"],
+    ["⏎", "open"],
+    ["←→", "day"],
+    ["p", "replay"],
+    ["m", "full view"],
+    ["?", "help"],
+  ],
+  "match-minimal": [
+    ["p", "replay"],
+    ["←→", "prev/next"],
+    ["m", "full view"],
+    ["Esc", "back"],
+    ["?", "help"],
+  ],
+  "standings-minimal": [
+    ["←→", "competition"],
+    ["m", "full view"],
+    ["Esc", "back"],
+  ],
 }
+
+/** A match to replay as soon as its details arrive: p on the scores screen. */
+let pendingReplay = ""
 
 let lastTab: Tab | "" = ""
 /** Where Esc on the standings goes back to. */
@@ -96,17 +133,37 @@ function view(frame: Frame): void {
   frame.graphics = mode === "kitty" ? true : mode === "auto" ? detectedGraphics : false
 
   const [header, body, footer] = split(frame.rect, "rows", [1, -1, 1])
+  const detail = state.detail
+  if (pendingReplay && state.screen === "match" && detail?.match.id === pendingReplay) {
+    pendingReplay = ""
+    startReplay()
+  }
+  const replaying = replayShowing()
   // The body draws first, so its parts register for the focus before the header's.
-  if (state.screen === "scores") drawScores(frame, body!)
+  if (state.screen === "scores") (state.minimal ? drawMinimalScores : drawScores)(frame, body!)
   else if (state.screen === "match") {
-    if (state.tab !== lastTab) {
-      if (state.tab === "stats" || state.tab === "overview") resetBars()
-      lastTab = state.tab
+    if (replaying) drawReplay(frame, body!, detail!)
+    else if (state.minimal && detail) drawMinimalMatch(frame, body!, detail)
+    else {
+      if (state.tab !== lastTab) {
+        if (state.tab === "stats" || state.tab === "overview") resetBars()
+        lastTab = state.tab
+      }
+      drawMatch(frame, body!)
     }
-    drawMatch(frame, body!)
   } else drawStandings(frame, body!)
-  drawHeader(frame, header!)
-  const footerKind = state.palette.open ? "palette" : state.exporting ? "exporting" : state.searching ? "search" : state.screen
+  ;(state.minimal ? drawMinimalHeader : drawHeader)(frame, header!)
+  const footerKind = state.palette.open
+    ? "palette"
+    : state.exporting
+      ? "exporting"
+      : state.searching
+        ? "search"
+        : replaying
+          ? "replay"
+          : state.minimal
+            ? `${state.screen}-minimal`
+            : state.screen
   drawFooter(frame, footer!, FOOTERS[footerKind]!)
   drawToasts(frame)
   if (state.exporting) drawExportChooser(frame)
@@ -154,6 +211,47 @@ function drawExportChooser(frame: Frame): void {
   line(8, "Esc to cancel", S.faint)
 }
 
+/** True while the open match's highlight replay is on screen. */
+function replayShowing(): boolean {
+  return replay.open && state.screen === "match" && state.detail?.match.id === replay.matchId
+}
+
+function startReplay(): void {
+  const detail = state.detail
+  if (!detail) return
+  if (!openReplay(detail, state.options.animations)) {
+    const why = detail.match.state === "pre" ? "It hasn't kicked off yet" : "The feed has no goals, shots or cards for it"
+    toast("info", "Nothing to replay", why, "#94a3b8")
+  }
+}
+
+function openVideo(): void {
+  const video = pickVideo(state.detail?.videos ?? [])
+  if (!video) {
+    toast("info", "No video for this match", "ESPN posts clips for some matches once they're played", "#94a3b8")
+    return
+  }
+  openInBrowser(video.url)
+  toast("info", "Opening video in your browser", video.title, "#4cc3f5")
+}
+
+function replayKeys(key: Key): boolean {
+  if (key.name === "escape" || key.name === "backspace" || isChar(key, "p")) return (closeReplay(), true)
+  if (isChar(key, "q")) return (app.stop(), true)
+  if (isChar(key, "?")) return ((state.help = true), true)
+  if (isChar(key, " ") || key.name === "enter") togglePlay()
+  else if (key.name === "right" || isChar(key, "l") || isChar(key, "]")) seek(replay.index + 1)
+  else if (key.name === "left" || isChar(key, "h") || isChar(key, "[")) seek(replay.index - 1)
+  else if (key.name === "home" || isChar(key, "r")) seek(0)
+  else if (key.name === "end") seek(replay.moments.length - 1)
+  else if (isChar(key, "g") && state.detail) cycleFilter(state.detail)
+  else if (isChar(key, "+") || isChar(key, "=")) changeSpeed(1)
+  else if (isChar(key, "-") || isChar(key, "_")) changeSpeed(-1)
+  else if (isChar(key, "v")) openVideo()
+  // Nothing behind the replay takes keys while it's up.
+  return true
+}
+
 function openInBrowser(url: string): void {
   const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open"
   const args = process.platform === "win32" ? ["/c", "start", "", url] : [url]
@@ -194,6 +292,7 @@ function goToDay(days: number): void {
 }
 
 function open(match: Match): void {
+  closeReplay()
   state.selected = match.id
   openMatch(match.id, match.league)
 }
@@ -208,6 +307,10 @@ const paletteActions = {
   help: () => {
     state.help = true
   },
+  minimal: () => {
+    state.minimal = !state.minimal
+  },
+  replay: () => startReplay(),
 }
 
 /** Opens the next live match after the one open, in the order the list shows them. */
@@ -273,6 +376,8 @@ function keys(key: Key, frame: Frame): boolean {
     return true
   }
 
+  if (replayShowing()) return replayKeys(key)
+
   if (state.searching) {
     if (key.name === "escape") {
       state.searching = false
@@ -301,6 +406,23 @@ function keys(key: Key, frame: Frame): boolean {
   if (isChar(key, "n")) return (nextLive(), true)
   if (isChar(key, "e")) {
     state.exporting = true
+    return true
+  }
+  if (isChar(key, "m")) {
+    state.minimal = !state.minimal
+    // The full view's list or tabs take the focus back when they draw.
+    if (state.screen === "scores") frame.focused = "matches/content"
+    return true
+  }
+  if (isChar(key, "p")) {
+    if (state.screen === "match") startReplay()
+    else if (state.screen === "scores") {
+      const match = state.matches.find((m) => m.id === state.selected)
+      if (match) {
+        pendingReplay = match.id
+        open(match)
+      }
+    }
     return true
   }
 
@@ -377,7 +499,15 @@ function moveSelection(step: number): boolean {
 
 function matchKeys(key: Key): boolean {
   if (key.name === "escape" || key.name === "backspace") {
+    closeReplay()
     closeMatch()
+    return true
+  }
+  if (isChar(key, "v")) return (openVideo(), true)
+  // The minimal view has no tabs: ← → step through the matches instead.
+  if (state.minimal && (key.name === "left" || key.name === "right")) {
+    if (!stepMatch(key.name === "right" ? 1 : -1))
+      toast("info", key.name === "right" ? "That's the last match" : "That's the first match", "", "#94a3b8")
     return true
   }
   const index = TABS.findIndex((t) => t.value === state.tab)
@@ -386,7 +516,7 @@ function matchKeys(key: Key): boolean {
     openTab(next.value)
     return true
   }
-  if (key.name === "char" && /^[1-7]$/.test(key.text)) {
+  if (key.name === "char" && /^[1-7]$/.test(key.text) && !state.minimal) {
     openTab(TABS[Number(key.text) - 1]!.value)
     return true
   }
@@ -449,7 +579,10 @@ export function attach(options: Options, host: Host): void {
   setLook({ highContrast: options.highContrast, emoji: options.emoji })
   initState(options, () => app.redraw())
   configureLogos({ mode: options.images, onLoad: () => app.redraw() })
-  onOpen((match) => openMatch(match.id, match.league))
+  onOpen((match) => {
+    closeReplay()
+    openMatch(match.id, match.league)
+  })
   void refreshScores()
   if (options.matchId) openMatch(options.matchId, options.leagues[0] ?? "eng.1")
   else if (options.standings) showStandings(options.standings, "scores")

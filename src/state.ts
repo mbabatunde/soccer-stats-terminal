@@ -43,6 +43,8 @@ export interface Options {
   standings: string | null
   bell: boolean
   demo: boolean
+  /** Start in the minimal view: one line a match, and the score without the tabs. */
+  minimal: boolean
 }
 
 export interface Toast {
@@ -66,6 +68,8 @@ export const state = {
   search: "",
   searching: false,
   help: false,
+  /** The minimal view: `--minimal`, or m to switch. */
+  minimal: false,
 
   matches: [] as Match[],
   loading: false,
@@ -114,6 +118,7 @@ export function initState(options: Options, onChange: () => void): void {
   state.liveOnly = options.liveOnly
   state.search = options.team
   state.tab = options.tab
+  state.minimal = options.minimal
   state.standingsLeague = options.standings ?? options.leagues[0] ?? "eng.1"
   state.favourites = [...new Set(options.favourites.map((f) => f.toLowerCase()))]
   redraw = onChange
