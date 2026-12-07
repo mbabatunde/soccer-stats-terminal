@@ -4,16 +4,16 @@ A terminal app for live European soccer, built with [tui](https://tui-sdk.dev/) 
 
 ## Commands
 
-| Task                          | Command                                                                                                                                                                                                          |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Run from source               | `npm start -- [flags]` (`bin/soccer` finds a Node 24+ even when the default `node` is older)                                                                                                                     |
-| Try the live features offline | `npm run demo`                                                                                                                                                                                                   |
-| Tests                         | `npm test` (Node's test runner, `test/*.test.ts`)                                                                                                                                                                |
-| Format                        | `npm run format` (`npm run format:check` to only check)                                                                                                                                                          |
-| Types                         | `npm run typecheck`                                                                                                                                                                                              |
-| Print screens as text         | `DATE=2026-12-05 node test/snapshot.ts enter 2 4` (keys after the script, `--demo` for demo data, `type:text` to type; env `COLS`, `ROWS`, `LEAGUES`, `MATCH`, `IMAGES=hd`, `CONTRAST=1`, `EMOJI=0`, `FAV=team`) |
-| Executable for this machine   | `npm run build` (needs `bun`; output in `dist/`)                                                                                                                                                                 |
-| Release                       | `npm run release -- --dry-run` to preview, then `npm run release [-- patch\|minor\|major\|X.Y.Z]`                                                                                                                |
+| Task                          | Command                                                                                                                                                                                                                       |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Run from source               | `npm start -- [flags]` (`bin/soccer` finds a Node 24+ even when the default `node` is older)                                                                                                                                  |
+| Try the live features offline | `npm run demo`                                                                                                                                                                                                                |
+| Tests                         | `npm test` (Node's test runner, `test/*.test.ts`)                                                                                                                                                                             |
+| Format                        | `npm run format` (`npm run format:check` to only check)                                                                                                                                                                       |
+| Types                         | `npm run typecheck`                                                                                                                                                                                                           |
+| Print screens as text         | `DATE=2026-12-05 node test/snapshot.ts enter 2 4` (keys after the script, `--demo` for demo data, `type:text` to type; env `COLS`, `ROWS`, `LEAGUES`, `MATCH`, `IMAGES=hd`, `CONTRAST=1`, `EMOJI=0`, `FAV=team`, `MINIMAL=1`) |
+| Executable for this machine   | `npm run build` (needs `bun`; output in `dist/`)                                                                                                                                                                              |
+| Release                       | `npm run release -- --dry-run` to preview, then `npm run release [-- patch\|minor\|major\|X.Y.Z]`                                                                                                                             |
 
 Run `npm run format && npm run typecheck && npm test` before you commit. Formatting is [oxfmt](https://oxc.rs/docs/guide/usage/formatter) with the settings in `.oxfmtrc.json`, and CI fails on unformatted files.
 
@@ -29,11 +29,13 @@ src/demo.ts         a Provider with a scripted live match at 30x speed (used by 
 src/logos.ts        crest download, disk cache, PNG decode (pngjs); drawCrest picks kitty images or its own quadrant renderer
 src/export.ts       matches, standings and match detail as tables (Sheet); CSV writer; saveExport picks file names
 src/xlsx.ts         a dependency-free .xlsx writer (OOXML parts in a zip built with zlib)
+src/replay.ts       highlight replay: moments built from shots and the timeline, and the playback clock (views/replay.ts draws it)
 src/update.ts       `soccer update`: latest release from GitHub, checksum-verified swap of the executable, daily "update available" check
 src/config.ts       followed teams, saved as JSON in the user's config folder (SOCCER_CONFIG overrides the path)
 src/leagues.ts      competition catalog and alias resolution
 src/ui.ts           palette (setLook: high contrast, emoji or plain glyphs), solidify, styled rows, big digits, pitch, colors
-src/views/          chrome (header, footer, toasts, help), scores, match (7 tabs), standings, palette (Ctrl+K / :)
+src/views/          chrome (header, footer, toasts, help), scores, match (7 tabs), standings, palette (Ctrl+K / :),
+                    minimal (--minimal / m: scores, match, header), replay (p), score (rolling block digits)
 scripts/build.ts    Bun compile for each target (bakes in SOCCER_TARGET for updates); install.sh / install.ps1 fetch its outputs
 scripts/release.ts  cuts a release: CHANGELOG section, version bump, commit, annotated tag, push (bin/release runs it on Node 24+)
 test/               app.test.ts (headless UI and parsing tests), snapshot.ts (prints screens)
@@ -45,6 +47,8 @@ test/               app.test.ts (headless UI and parsing tests), snapshot.ts (pr
 - **Data flow:** `refreshScores` and `refreshDetail` in `state.ts` fetch through `state.options.provider`, diff old matches against new ones (`diffMatch`) to raise toasts and row flashes, then schedule their own next run: the `refresh` interval while a match is live or about to start, longer on quiet days. Each refresh carries a run counter, so a stale response is dropped.
 - **Animation:** springs and transitions call `frame.animate()` while they move. Beyond that, a 200 ms interval in `startApp` redraws while something pulses, and every second for the countdowns. `--no-animations` sets motion to finished at once.
 - **Look:** `setLook` in `ui.ts` swaps the shared `palette`, `S`, `theme` and glyphs (`G`, `flagOf`) in place, so views read them at draw time and never cache colors or emoji. `solidify(frame)` runs last in `view` and gives every cell that still has the terminal's default colors the app's own, so the app reads the same on light terminal themes.
+- **Minimal view:** `state.minimal` picks the minimal views in `view()`; they reuse the full view's component ids (`matches`, the standings table), so focus and keys work the same in both.
+- **Replay:** `replay.ts` keeps its own clock (`tick` on every frame while open, capped at 250 ms a step), so playback speed doesn't depend on the frame rate. While a replay is open, `keys()` sends every key to `replayKeys` first.
 - **Crests:** `drawCrest` uses tui's `drawImage` only when kitty graphics are on (`--images kitty`, or `auto` in kitty and Ghostty). Otherwise it draws quadrant characters itself: two colors per cell from a 2×2 grid, picked from linear-light averages with a light sharpen, cached per size and background.
 - **Export:** `export.ts` turns data into `Sheet`s once, and both writers use them, so a new column goes in one place. Number cells stay numbers in both formats.
 - **Providers:** add a data source by implementing `Provider` (`scoreboard`, `detail`, `standings`) and returning the types in `src/types.ts`. Views never see raw API JSON.

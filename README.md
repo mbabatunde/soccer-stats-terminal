@@ -70,6 +70,7 @@ soccer -m 401879213 --export xlsx    # a match as an Excel workbook, a sheet per
 soccer -l epl -s -e csv -o epl.csv   # the Premier League table as CSV
 soccer -d yesterday -e both          # yesterday's results as Excel and CSV
 soccer --fav arsenal,barcelona       # follow teams (press f to see only them)
+soccer --minimal                     # a calmer view: one line a match, the score without the tabs
 ```
 
 ### Flags
@@ -90,6 +91,7 @@ soccer --fav arsenal,barcelona       # follow teams (press f to see only them)
 | `-r, --refresh <sec>`            | Seconds between live updates (default 15, minimum 5)                                                                                                                                        |
 | `--images <mode>`                | Crests: `auto`, `kitty` (true pictures), `hd` (smooth quarter-block art), `blocks`, or `off`. `--no-images` is the same as `off`.                                                           |
 | `--colors <depth>`               | Force `truecolor`, `256` or `16` colors when your terminal is detected wrongly                                                                                                              |
+| `--minimal`                      | Start in the minimal view (see below). `m` switches between it and the full view.                                                                                                           |
 | `--high-contrast`                | Black background, pure white text, brighter colors                                                                                                                                          |
 | `--no-emoji`                     | Plain symbols for flags, cards and the ball, for fonts that draw emoji badly or too wide                                                                                                    |
 | `--no-animations` / `--no-mouse` | Keep everything still, or leave the mouse to the terminal                                                                                                                                   |
@@ -98,16 +100,37 @@ soccer --fav arsenal,barcelona       # follow teams (press f to see only them)
 
 ### Keys
 
-| Where        | Keys                                                                                                                                                                                                                    |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Anywhere     | `:` or `Ctrl+K` go to anything (type a team, match, competition, "table", "yesterday") · `h` today's scores · `n` next live match · `e` save as Excel / CSV · `r` refresh · `?` help · `q` / `Ctrl+C` quit              |
-| Scores       | `↑` `↓` / `j` `k` move · `⏎` open · `←` `→` / `[` `]` change day · `0` all competitions · `1`–`9` one competition · `f` my teams · `l` live only · `/` search · `s` standings · `Tab` switch panel · `Esc` clear filter |
-| Match centre | `←` `→` or `1`–`7` switch tab · `[` `]` previous / next match · `f` / `F` follow home / away team · `↑` `↓` `PgUp` `PgDn` scroll · `o` open in browser · `s` standings · `Esc` back                                     |
-| Standings    | `↑` `↓` move · `←` `→` or `1`–`9` change competition · `Esc` back                                                                                                                                                       |
+| Where        | Keys                                                                                                                                                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anywhere     | `:` or `Ctrl+K` go to anything (type a team, match, competition, "table", "yesterday") · `h` today's scores · `n` next live match · `m` minimal / full view · `e` save as Excel / CSV · `r` refresh · `?` help · `q` quit   |
+| Scores       | `↑` `↓` / `j` `k` move · `⏎` open · `←` `→` / `[` `]` change day · `0` all competitions · `1`–`9` one competition · `f` my teams · `l` live only · `/` search · `s` standings · `Tab` switch panel · `Esc` clear filter     |
+| Match centre | `←` `→` or `1`–`7` switch tab · `[` `]` previous / next match · `p` replay the highlights · `v` watch the match video · `f` / `F` follow home / away team · `↑` `↓` `PgUp` `PgDn` scroll · `o` open in browser · `Esc` back |
+| Replay       | `space` pause / play · `←` `→` previous / next moment · `g` highlights, goals only, or everything · `-` `+` slower / faster · `r` restart · `v` video · `Esc` back to the match                                             |
+| Standings    | `↑` `↓` move · `←` `→` or `1`–`9` change competition · `Esc` back                                                                                                                                                           |
+
+`p` on the scores screen opens the highlighted match straight into its replay.
 
 You can also click matches and competitions, and scroll with the wheel. To select text while the mouse is on, hold Shift.
 
 Teams you follow are saved in `~/.config/soccer-stats-terminal/config.json` (`%APPDATA%` on Windows) and marked ★ in the lists.
+
+## Minimal view
+
+`soccer --minimal`, or `m` at any time, trades detail for calm:
+
+- **Scores:** one line a match (status, teams, score) under each competition's name, without the sidebar, preview or crests. The highlighted match opens a second line with its scorers, or its kick-off time and venue.
+- **Match:** the score in large digits between the team names, a bar for how far the match has gone, the scorers under their side, and three bars: possession, shots and shots on target. `←` `→` move to the previous or next match.
+- **Standings:** rank, team, goal difference and points.
+
+Lines fade in one after another when the list changes, the score's digits roll over when a goal goes in, and the progress bar slides along. `--no-animations` keeps it all still.
+
+## Highlight replay
+
+Press `p` in a match (either view) to watch its key moments played out on a pitch. Each shot starts from where it was struck and the ball travels to where it ended up: in the net, saved, wide or blocked, using the positions in ESPN's play-by-play. Cards come up in the middle of the pitch, and goals flash the net and update the score. A timeline under the pitch marks every moment, with a playhead that moves between them, and ESPN's commentary line captions each one.
+
+`g` cycles through **Highlights** (goals, saves, red cards and missed penalties), **Goals only**, and **Every shot and card**. Competitions without play-by-play still replay their goals and cards, from the penalty spot. With `--no-animations`, each moment shows as it ends, and `space` or `→` steps to the next.
+
+A terminal can't play video, but when ESPN has a clip for the match, `v` opens it in your browser.
 
 ## Save game data
 
