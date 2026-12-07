@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `soccer update` installs the latest release in place, after checking its checksum, and shows what's new. `soccer update --check` only says whether there's one.
+- The app mentions a newer release when it starts, at most once a day. `SOCCER_NO_UPDATE_CHECK=1` turns that off.
+- `npm run release` for maintainers: it runs the checks, writes the CHANGELOG section, bumps the version, and commits, tags and pushes in one step. GitHub releases now use the CHANGELOG section as their notes.
+
 ## [1.1.0] - 2026-12-06
 
 Shortcuts, clearer crests, easier reading, and Excel and CSV exports. Thanks to [@mbabatunde](https://github.com/mbabatunde) for the ideas and direction.
@@ -56,5 +64,6 @@ The first release, by [@mbabatunde](https://github.com/mbabatunde).
 - `--list` and `--json` output for scripts, plus `--demo` with a simulated live match.
 - Standalone executables for macOS, Linux (glibc and musl) and Windows, with install scripts.
 
+[Unreleased]: https://github.com/mbabatunde/soccer-stats-terminal/compare/v1.1.0...HEAD
 [1.1.0]: https://github.com/mbabatunde/soccer-stats-terminal/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/mbabatunde/soccer-stats-terminal/releases/tag/v1.0.0

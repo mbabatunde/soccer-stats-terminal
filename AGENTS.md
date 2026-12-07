@@ -13,7 +13,7 @@ A terminal app for live European soccer, built with [tui](https://tui-sdk.dev/) 
 | Types                         | `npm run typecheck`                                                                                                                                                                                              |
 | Print screens as text         | `DATE=2026-12-05 node test/snapshot.ts enter 2 4` (keys after the script, `--demo` for demo data, `type:text` to type; env `COLS`, `ROWS`, `LEAGUES`, `MATCH`, `IMAGES=hd`, `CONTRAST=1`, `EMOJI=0`, `FAV=team`) |
 | Executable for this machine   | `npm run build` (needs `bun`; output in `dist/`)                                                                                                                                                                 |
-| Release                       | bump `package.json` version, `git tag vX.Y.Z && git push --tags`                                                                                                                                                 |
+| Release                       | `npm run release -- --dry-run` to preview, then `npm run release [-- patch\|minor\|major\|X.Y.Z]`                                                                                                                |
 
 Run `npm run format && npm run typecheck && npm test` before you commit. Formatting is [oxfmt](https://oxc.rs/docs/guide/usage/formatter) with the settings in `.oxfmtrc.json`, and CI fails on unformatted files.
 
@@ -29,11 +29,13 @@ src/demo.ts         a Provider with a scripted live match at 30x speed (used by 
 src/logos.ts        crest download, disk cache, PNG decode (pngjs); drawCrest picks kitty images or its own quadrant renderer
 src/export.ts       matches, standings and match detail as tables (Sheet); CSV writer; saveExport picks file names
 src/xlsx.ts         a dependency-free .xlsx writer (OOXML parts in a zip built with zlib)
+src/update.ts       `soccer update`: latest release from GitHub, checksum-verified swap of the executable, daily "update available" check
 src/config.ts       followed teams, saved as JSON in the user's config folder (SOCCER_CONFIG overrides the path)
 src/leagues.ts      competition catalog and alias resolution
 src/ui.ts           palette (setLook: high contrast, emoji or plain glyphs), solidify, styled rows, big digits, pitch, colors
 src/views/          chrome (header, footer, toasts, help), scores, match (7 tabs), standings, palette (Ctrl+K / :)
-scripts/build.ts    Bun compile for each target; install.sh / install.ps1 fetch its outputs
+scripts/build.ts    Bun compile for each target (bakes in SOCCER_TARGET for updates); install.sh / install.ps1 fetch its outputs
+scripts/release.ts  cuts a release: CHANGELOG section, version bump, commit, annotated tag, push (bin/release runs it on Node 24+)
 test/               app.test.ts (headless UI and parsing tests), snapshot.ts (prints screens)
 ```
 
@@ -70,4 +72,6 @@ test/               app.test.ts (headless UI and parsing tests), snapshot.ts (pr
 
 ## Releasing
 
-`.github/workflows/release.yml` runs on `v*` tags. It builds Linux targets (glibc and musl, x64 and arm64) on Ubuntu, macOS targets (ad-hoc signed) on macOS, and Windows on Windows. Each job smoke-tests its native binary with `--version` and `--demo --list`, and the release job publishes everything with `SHA256SUMS`. The installers download `releases/latest/download/soccer-<os>-<arch>[-musl][.exe]`: keep those asset names stable.
+`npm run release` (scripts/release.ts) writes the CHANGELOG section from `## [Unreleased]` or from conventional commit subjects, bumps the version, commits, tags and pushes. Use conventional commits (`feat:`, `fix:`, `perf:`…) so its notes and version bump come out right.
+
+`.github/workflows/release.yml` runs on `v*` tags. It fails if the tag doesn't match `package.json`, and publishes the version's CHANGELOG section as the release notes. It builds Linux targets (glibc and musl, x64 and arm64) on Ubuntu, macOS targets (ad-hoc signed) on macOS, and Windows on Windows. Each job smoke-tests its native binary with `--version`, `--demo --list` and `update --check` (which must not say "from source", proving the target was baked in), and the release job publishes everything with `SHA256SUMS`. The installers download `releases/latest/download/soccer-<os>-<arch>[-musl][.exe]`: keep those asset names stable, and `soccer update` relies on them and on `SHA256SUMS` too.

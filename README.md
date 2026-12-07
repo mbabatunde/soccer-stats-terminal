@@ -49,6 +49,8 @@ npm start            # or `npm link` for a global `soccer` command
 
 </details>
 
+**Update:** run `soccer update`. It downloads the latest release for your system, checks it against the release's `SHA256SUMS`, swaps it in, and shows what's new. `soccer update --check` only says whether there's a newer version, and the app mentions one (at most once a day) when it starts. Set `SOCCER_NO_UPDATE_CHECK=1` to turn that notice off. If `soccer` is in a folder you can't write to, run `sudo soccer update`. A copy run from source updates with `git pull && npm install`. Copies older than 1.2.0 can't update themselves, so run the install command once more.
+
 **Uninstall:** delete the `soccer` file, which `which soccer` (or `where soccer` on Windows) shows. Cached crests are in `~/.cache/soccer-stats-terminal`.
 
 ## Use it
@@ -146,7 +148,18 @@ npm run build             # an executable for this machine, in dist/ (needs Bun)
 npm run build:all         # every platform
 ```
 
-To release, bump `version` in `package.json` and push a `vX.Y.Z` tag. The [release workflow](.github/workflows/release.yml) builds every platform on its own OS, smoke-tests the executables, and publishes them with checksums. See [AGENTS.md](AGENTS.md) for how the code fits together.
+### Releasing
+
+On an up-to-date `main` with a clean tree, run:
+
+```sh
+npm run release -- --dry-run   # preview the version, CHANGELOG section and tag message
+npm run release                # do it (add patch, minor, major or 1.4.0 to choose the version)
+```
+
+The script picks the version from the commits since the last tag (`feat:` is minor, `fix:` and others are patch, `!` or `BREAKING CHANGE:` is major). It runs the format check, type check and tests, then writes the CHANGELOG section, bumps `package.json`, commits `chore(release): X.Y.Z`, makes an annotated tag, and pushes both. The notes come from what you wrote under `## [Unreleased]` in `CHANGELOG.md`, or, if that's empty, from the `feat`, `fix`, `perf`, `refactor` and `revert` commit subjects. `--summary "..."` sets the tag's one-line summary (and the notes' intro when they're generated).
+
+The tag starts the [release workflow](.github/workflows/release.yml). It checks that the tag matches `package.json`, builds every platform on its own OS, smoke-tests the executables, and publishes them with checksums. The release notes are the version's CHANGELOG section, which is also what `soccer update` shows users. See [AGENTS.md](AGENTS.md) for how the code fits together.
 
 ## License
 
